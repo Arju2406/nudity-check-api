@@ -27,10 +27,11 @@ class Finding(BaseModel):
     reason: str = Field(description="Human-readable reason, for example 'Exposed female breast'.")
     score: float = Field(ge=0, le=1)
     box: BoundingBox
-    timestamp_seconds: float | None = Field(
-        default=None,
+    timestamp_seconds: float = Field(
         ge=0,
-        description="Videos only: approximate timestamp of the sampled frame.",
+        description=(
+            "Videos: approximate timestamp of the sampled frame; 0.0 for images and PDFs."
+        ),
     )
 
 
@@ -64,16 +65,19 @@ class ModerationData(BaseModel):
     format: FileFormat = Field(description="Detected media format, based on file bytes.")
     bytes: int = Field(ge=1, description="Size of the uploaded file in bytes.")
     pages_checked: int = Field(ge=0, description="1 for images, PDF page count, or 0 for videos.")
-    frames_checked: int | None = Field(
-        default=None, ge=1, description="Videos only: number of sampled frames analyzed."
+    frames_checked: int = Field(
+        ge=1,
+        description=(
+            "Number of image frames analyzed: 1 for an image, the PDF page count, "
+            "or sampled frames for a video."
+        ),
     )
-    duration_seconds: float | None = Field(
-        default=None, ge=0, description="Videos only: source duration in seconds."
+    duration_seconds: float = Field(
+        ge=0, description="Video duration in seconds; 0.0 for images and PDFs."
     )
-    sampling_interval_seconds: float | None = Field(
-        default=None,
-        gt=0,
-        description="Videos only: spacing between sampled frames in seconds.",
+    sampling_interval_seconds: float = Field(
+        ge=0,
+        description="Video frame-sampling interval in seconds; 0.0 for images and PDFs.",
     )
     findings: list[Finding] = Field(
         description="Up to 50 highest-scoring findings at or above the review threshold."
@@ -87,7 +91,6 @@ class ModerationResponse(BaseModel):
         json_schema_extra={
             "examples": [
                 {
-                    "request_id": "4f04c4e0c0de4e3f9a3f5e4a2b1c9d8e",
                     "status": 0,
                     "message": "the file is rejected",
                     "data": {
@@ -99,6 +102,9 @@ class ModerationResponse(BaseModel):
                         "format": "jpeg",
                         "bytes": 26324,
                         "pages_checked": 1,
+                        "frames_checked": 1,
+                        "duration_seconds": 0.0,
+                        "sampling_interval_seconds": 0.0,
                         "findings": [
                             {
                                 "page": 1,
@@ -110,6 +116,7 @@ class ModerationResponse(BaseModel):
                                     "width": 0.201,
                                     "height": 0.256,
                                 },
+                                "timestamp_seconds": 0.0,
                             }
                         ],
                         "thresholds": {"review": 0.45, "block": 0.75},
@@ -120,7 +127,6 @@ class ModerationResponse(BaseModel):
         }
     )
 
-    request_id: str
     status: int = Field(
         ge=0,
         le=1,
@@ -150,5 +156,4 @@ class ValidationIssue(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: ErrorDetail
-    request_id: str
     details: list[ValidationIssue] | None = None

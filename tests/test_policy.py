@@ -34,7 +34,8 @@ def test_high_confidence_explicit_detection_blocks(make_client, auth_headers) ->
     assert body["data"]["decision"] == "block"
     assert body["status"] == 0
     assert body["message"] == "the file is rejected"
-    assert set(body) == {"request_id", "status", "message", "data"}
+    assert set(body) == {"status", "message", "data"}
+    assert "request_id" not in body
     assert "decision" not in body
     data = body["data"]
     assert data["reason"] == "Exposed female breast"
@@ -45,18 +46,22 @@ def test_high_confidence_explicit_detection_blocks(make_client, auth_headers) ->
     assert data["format"] == "png"
     assert data["bytes"] == len(PNG)
     assert data["pages_checked"] == 1
+    assert data["frames_checked"] == 1
+    assert data["duration_seconds"] == 0.0
+    assert data["sampling_interval_seconds"] == 0.0
     assert data["findings"] == [
         {
             "page": 1,
             "reason": "Exposed female breast",
             "score": 0.93,
             "box": {"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4},
+            "timestamp_seconds": 0.0,
         }
     ]
     assert data["thresholds"] == {"review": 0.45, "block": 0.75}
     assert isinstance(data["processing_ms"], int)
     assert data["processing_ms"] >= 0
-    assert body["request_id"] == response.headers["X-Request-ID"]
+    assert "X-Request-ID" in response.headers
     assert "FEMALE_BREAST_EXPOSED" not in response.text
     assert "label" not in data["findings"][0]
 

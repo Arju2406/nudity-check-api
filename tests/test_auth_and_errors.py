@@ -52,7 +52,8 @@ def test_missing_or_wrong_token_is_rejected(client, fake_detector, headers) -> N
         "code": "unauthorized",
         "message": "Missing or invalid API token.",
     }
-    assert body["request_id"] == response.headers["X-Request-ID"]
+    assert "request_id" not in body
+    assert response.headers["X-Request-ID"]
     assert fake_detector.calls == []
 
 
@@ -101,7 +102,7 @@ def test_invalid_request_id_is_replaced(client, supplied) -> None:
     assert re.fullmatch(r"[A-Za-z0-9._-]{1,64}", generated)
 
 
-def test_request_id_appears_in_moderation_response(client, auth_headers) -> None:
+def test_request_id_header_is_echoed_but_absent_from_body(client, auth_headers) -> None:
     response = client.post(
         "/v1/check",
         headers={**auth_headers, "X-Request-ID": "trace-42"},
@@ -110,7 +111,7 @@ def test_request_id_appears_in_moderation_response(client, auth_headers) -> None
 
     assert response.status_code == 200
     assert response.headers["X-Request-ID"] == "trace-42"
-    assert response.json()["request_id"] == "trace-42"
+    assert "request_id" not in response.json()
     assert response.headers["Cache-Control"] == "no-store"
 
 
@@ -121,7 +122,8 @@ def test_missing_file_returns_structured_validation_error(client, auth_headers) 
     body = response.json()
     assert body["error"]["code"] == "invalid_request"
     assert body["details"][0]["field"] == "file"
-    assert body["request_id"] == response.headers["X-Request-ID"]
+    assert "request_id" not in body
+    assert response.headers["X-Request-ID"]
 
 
 def test_empty_file_is_rejected(client, auth_headers, fake_detector) -> None:
@@ -218,7 +220,8 @@ def test_unknown_route_returns_structured_404(client) -> None:
     assert response.status_code == 404
     body = response.json()
     assert body["error"]["code"] == "not_found"
-    assert body["request_id"] == response.headers["X-Request-ID"]
+    assert "request_id" not in body
+    assert response.headers["X-Request-ID"]
 
 
 def test_unexpected_error_returns_safe_json_500(make_client, auth_headers, caplog) -> None:
@@ -236,6 +239,7 @@ def test_unexpected_error_returns_safe_json_500(make_client, auth_headers, caplo
         "code": "internal_error",
         "message": "An unexpected internal error occurred.",
     }
-    assert body["request_id"] == response.headers["X-Request-ID"]
+    assert "request_id" not in body
+    assert response.headers["X-Request-ID"]
     assert "simulated detector failure" not in response.text
     assert "unhandled_error" in caplog.text

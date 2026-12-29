@@ -31,9 +31,9 @@ class InputSummary:
     format: str
     bytes: int
     pages_checked: int
-    frames_checked: int | None = None
-    duration_seconds: float | None = None
-    sampling_interval_seconds: float | None = None
+    frames_checked: int
+    duration_seconds: float
+    sampling_interval_seconds: float
 
 
 @dataclass(frozen=True, slots=True)

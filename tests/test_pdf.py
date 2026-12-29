@@ -39,6 +39,9 @@ def test_multi_page_pdf_is_scanned_page_by_page(client, auth_headers, fake_detec
     assert data["format"] == "pdf"
     assert data["bytes"] == len(payload)
     assert data["pages_checked"] == 2
+    assert data["frames_checked"] == 2
+    assert data["duration_seconds"] == 0.0
+    assert data["sampling_interval_seconds"] == 0.0
     assert data["reason"] == "No explicit nudity detected"
     assert len(fake_detector.calls) == 2
     assert fake_detector.calls[0][0:2] == (600, 800)
@@ -69,6 +72,7 @@ def test_finding_on_later_pdf_page_blocks(make_client, auth_headers) -> None:
             "reason": "Exposed female breast",
             "score": 0.91,
             "box": {"x": 0.2, "y": 0.3, "width": 0.1, "height": 0.2},
+            "timestamp_seconds": 0.0,
         }
     ]
 

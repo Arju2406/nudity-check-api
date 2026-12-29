@@ -149,7 +149,6 @@ def create_app(
     @app.post(
         "/v1/check",
         response_model=ModerationResponse,
-        response_model_exclude_none=True,
         tags=["moderation"],
         summary="Check an image, PDF, or video for explicit nudity",
         description=(
@@ -219,7 +218,6 @@ def create_app(
         status, message = _status_and_message(result.decision)
 
         return ModerationResponse(
-            request_id=request_id,
             status=status,
             message=message,
             data=ModerationData(
@@ -245,7 +243,11 @@ def create_app(
                             width=finding.box.width,
                             height=finding.box.height,
                         ),
-                        timestamp_seconds=finding.timestamp_seconds,
+                        timestamp_seconds=(
+                            finding.timestamp_seconds
+                            if finding.timestamp_seconds is not None
+                            else 0.0
+                        ),
                     )
                     for finding in result.findings
                 ],

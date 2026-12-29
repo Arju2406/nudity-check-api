@@ -53,7 +53,6 @@ def _error_response(
     request_id = get_request_id(request)
     body: dict[str, Any] = {
         "error": {"code": code, "message": message},
-        "request_id": request_id,
     }
     if details:
         body["details"] = details

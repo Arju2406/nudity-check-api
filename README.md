@@ -103,7 +103,6 @@ Tokens in query strings are not accepted. Missing or wrong credentials return `4
 ```json
 {
   "error": { "code": "unauthorized", "message": "Missing or invalid API token." },
-  "request_id": "e1c1f6cf5e2e4e0b9c7a3f07b5a1d2c3"
 }
 ```
 
@@ -153,7 +152,6 @@ if result["status"] != 1:
 
 ```json
 {
-  "request_id": "4f04c4e0c0de4e3f9a3f5e4a2b1c9d8e",
   "status": 0,
   "message": "the file is rejected",
   "data": {
@@ -165,6 +163,9 @@ if result["status"] != 1:
     "format": "jpeg",
     "bytes": 26324,
     "pages_checked": 1,
+    "frames_checked": 1,
+    "duration_seconds": 0.0,
+    "sampling_interval_seconds": 0.0,
     "findings": [
       {
         "page": 1,
@@ -179,11 +180,10 @@ if result["status"] != 1:
 }
 ```
 
-Processed files return HTTP **200** for all three decisions; use the JSON `status` field (`1` or `0`) for approval. HTTP 4xx/5xx responses are errors.
+Processed files return HTTP **200** for all three decisions; use the JSON `status` field (`1` or `0`) for approval. HTTP 4xx/5xx responses are errors. Every successful response uses the **same keys** for images, PDFs, and videos; video-only fields are `0`/`0.0` for images and PDFs, and `findings[].timestamp_seconds` is `0.0` for images and PDFs. There is no `request_id` in the body; use the `X-Request-ID` response header for tracing.
 
 | Field | Meaning |
 | --- | --- |
-| `request_id` | Echoed/generated request ID, also sent as the `X-Request-ID` response header. |
 | `status` | App-level approval: `1` only for `allow`; `0` for `review` and `block`. |
 | `message` | `the file is approved` for `allow`, `the file is under review` for `review`, `the file is rejected` for `block`. |
 | `data.decision` | `allow`, `review`, or `block` — see [decisions](#how-decisions-work). |
@@ -194,15 +194,15 @@ Processed files return HTTP **200** for all three decisions; use the JSON `statu
 | `data.format` | `jpeg`, `png`, `webp`, `pdf`, `mp4`, `mov`, `webm`, or `mkv`. |
 | `data.bytes` | Uploaded file size in bytes. |
 | `data.pages_checked` | `1` for an image; number of rendered PDF pages; `0` for a video. |
-| `data.frames_checked` | Videos only: number of sampled frames analyzed. |
-| `data.duration_seconds` | Videos only: source duration in seconds. |
-| `data.sampling_interval_seconds` | Videos only: spacing between sampled frames. |
+| `data.frames_checked` | Frames analyzed by the model: `1` for an image, PDF page count, or sampled frames for a video. |
+| `data.duration_seconds` | Video duration in seconds; `0.0` for images and PDFs. |
+| `data.sampling_interval_seconds` | Video frame-sampling interval in seconds; `0.0` for images and PDFs. |
 | `data.findings` | Up to 50 highest-scoring findings at or above the review threshold. Empty for `allow`. |
 | `data.findings[].page` | `1` for an image; 1-based PDF page number for a PDF; sampled-frame number for a video. |
 | `data.findings[].reason` | Human-readable description for that finding, for example `Exposed female breast`. |
 | `data.findings[].score` | Finding confidence score (0–1). |
 | `data.findings[].box` | Normalized `x/y/width/height` (0–1) relative to the analyzed image, rendered PDF page, or sampled video frame. |
-| `data.findings[].timestamp_seconds` | Videos only: approximate time of the sampled frame in seconds. Omitted for images/PDFs. |
+| `data.findings[].timestamp_seconds` | Videos: approximate time of the sampled frame in seconds; `0.0` for images and PDFs. |
 | `data.thresholds` | Active thresholds: `review` and `block`. |
 | `data.processing_ms` | Server-side time including waiting for an inference slot. |
 
@@ -227,12 +227,11 @@ All errors use the same JSON shape:
 ```json
 {
   "error": { "code": "invalid_pdf", "message": "The PDF could not be opened." },
-  "request_id": "0d1f4e5b6c7a4890a1b2c3d4e5f60718",
   "details": [{ "field": "file", "message": "Field required" }]
 }
 ```
 
-`details` is only present for request-validation errors and never includes submitted file contents.
+`details` is only present for request-validation errors and never includes submitted file contents. Error bodies do not include `request_id`; the `X-Request-ID` response header is always present for tracing.
 
 | HTTP | `error.code` | When |
 | --- | --- | --- |

@@ -70,9 +70,9 @@ class MediaInfo:
     format: str  # "jpeg" | "png" | "webp" | "pdf" | "mp4" | "mov" | "webm" | "mkv"
     bytes: int
     pages_checked: int
-    frames_checked: int | None = None
-    duration_seconds: float | None = None
-    sampling_interval_seconds: float | None = None
+    frames_checked: int = 0
+    duration_seconds: float = 0.0
+    sampling_interval_seconds: float = 0.0
 
 
 def _looks_like_pdf(data: bytes) -> bool:
@@ -314,7 +314,13 @@ def _open_pdf(data: bytes, settings: Settings) -> Iterator[tuple[MediaInfo, Iter
             _safe_close(doc, "pdf_document")
             raise
 
-    media_info = MediaInfo(kind="pdf", format="pdf", bytes=len(data), pages_checked=page_count)
+    media_info = MediaInfo(
+        kind="pdf",
+        format="pdf",
+        bytes=len(data),
+        pages_checked=page_count,
+        frames_checked=page_count,
+    )
     try:
         yield media_info, _pdf_frames(doc, page_count, settings)
     finally:
@@ -518,5 +524,11 @@ def open_media(data: bytes, settings: Settings) -> Iterator[tuple[MediaInfo, Ite
         return
 
     image_format, frame = _decode_image(data, settings)
-    media_info = MediaInfo(kind="image", format=image_format, bytes=len(data), pages_checked=1)
+    media_info = MediaInfo(
+        kind="image",
+        format=image_format,
+        bytes=len(data),
+        pages_checked=1,
+        frames_checked=1,
+    )
     yield media_info, iter((frame,))
