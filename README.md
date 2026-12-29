@@ -4,7 +4,7 @@ A small, self-hosted FastAPI service for a dating app to screen profile uploads 
 
 - Endpoint: `POST /v1/check` (multipart field `file`)
 - Auth: `Authorization: Bearer <API_TOKEN>` or `X-API-Key: <API_TOKEN>`
-- Output: `allow`, `review`, or `block`, plus a human-readable `reason`, scores, page/timestamp locations, and normalized bounding boxes
+- Output: `decision`, app-level `status` (`1` = approved, `0` = not approved), `message`, and `data` containing the human-readable `reason`, score, file info, findings, boxes, and page/timestamp locations
 - Runtime: Python 3.12, deployed as a native Render web service — no Docker required
 
 ## How it works (short)
@@ -14,7 +14,7 @@ A small, self-hosted FastAPI service for a dating app to screen profile uploads 
 - **PDF pages:** PDFs are opened with pypdfium2 (PDFium); each page is rendered to an image (up to `MAX_PDF_PAGES`), then checked like a normal image. Encrypted, corrupt, or oversized PDFs are rejected.
 - **Video frames:** FFmpeg (bundled through `imageio-ffmpeg`) samples frames across the full video, up to `MAX_VIDEO_FRAMES`; frames are scaled within `VIDEO_FRAME_MAX_DIMENSION` and checked like images. Audio is not analyzed. Videos longer than `MAX_VIDEO_DURATION_SECONDS` are rejected.
 - **Detect:** NudeNet 320n (MIT, bundled in the `nudenet` wheel) runs locally through ONNX Runtime. Only exposed female breast, female genitalia, male genitalia, buttocks, and anus count as explicit; the API returns those as human-readable reasons, not raw model class names.
-- **Decide:** highest explicit score `< 0.45` → `allow`; `0.45–0.75` → `review`; `>= 0.75` → `block`. For PDFs, the riskiest page decides; for videos, the riskiest sampled frame decides.
+- **Decide:** highest explicit score `< 0.45` → `allow` / `status: 1` / `"the file is approved"`; `0.45–0.75` → `review` / `status: 0` / `"the file is under review"`; `>= 0.75` → `block` / `status: 0` / `"the file is rejected"`. For PDFs, the riskiest page decides; for videos, the riskiest sampled frame decides.
 - **Store:** nothing. No external AI call, no database, no uploaded file retained.
 
 One-page PDF summary: [`docs/nudenet-detector-how-it-works.pdf`](docs/nudenet-detector-how-it-works.pdf).
@@ -145,8 +145,8 @@ with open("photo.jpg", "rb") as handle:
     )
 response.raise_for_status()
 result = response.json()
-if result["decision"] != "allow":
-    ...  # block or queue for human review
+if result["status"] != 1:
+    ...  # result["decision"], result["message"], result["data"]["reason"]
 ```
 
 #### Successful response
@@ -155,53 +155,60 @@ if result["decision"] != "allow":
 {
   "request_id": "4f04c4e0c0de4e3f9a3f5e4a2b1c9d8e",
   "decision": "block",
-  "reason": "Exposed female breast",
-  "max_explicit_score": 0.9312,
-  "findings": [
-    {
-      "page": 1,
-      "reason": "Exposed female breast",
-      "score": 0.9312,
-      "box": { "x": 0.4125, "y": 0.218, "width": 0.201, "height": 0.256 }
-    }
-  ],
-  "input": {
+  "status": 0,
+  "message": "the file is rejected",
+  "data": {
+    "reason": "Exposed female breast",
+    "score": 0.9312,
+    "model": "nudenet-320n",
     "kind": "image",
     "format": "jpeg",
-    "bytes": 184320,
-    "pages_checked": 1
-  },
-  "model": {
-    "name": "nudenet-320n",
-    "review_threshold": 0.45,
-    "block_threshold": 0.75
-  },
-  "processing_ms": 184
+    "bytes": 26324,
+    "pages_checked": 1,
+    "findings": [
+      {
+        "page": 1,
+        "reason": "Exposed female breast",
+        "score": 0.9312,
+        "box": { "x": 0.4125, "y": 0.218, "width": 0.201, "height": 0.256 }
+      }
+    ],
+    "thresholds": { "review": 0.45, "block": 0.75 },
+    "processing_ms": 184
+  }
 }
 ```
+
+Processed files return HTTP **200** for all three decisions; use the JSON `status` field (`1` or `0`) for approval. HTTP 4xx/5xx responses are errors.
 
 | Field | Meaning |
 | --- | --- |
 | `request_id` | Echoed/generated request ID, also sent as the `X-Request-ID` response header. |
 | `decision` | `allow`, `review`, or `block` — see [decisions](#how-decisions-work). |
-| `reason` | Overall human-readable reason: the highest-scoring finding's description, or `No explicit nudity detected` when the decision is `allow`. |
-| `max_explicit_score` | Highest explicit score seen across all pages/frames, rounded to 4 decimals (`0.0` if none). |
-| `findings` | Up to 50 highest-scoring findings at or above the review threshold. Empty for `allow`. |
-| `findings[].page` | `1` for an image; 1-based PDF page number for a PDF; sampled-frame number for a video. |
-| `findings[].reason` | Human-readable description for that finding, for example `Exposed female breast`. |
-| `findings[].box` | Normalized `x/y/width/height` (0–1) relative to the analyzed image, rendered PDF page, or sampled video frame. Scale by the displayed width/height to draw an overlay. |
-| `findings[].timestamp_seconds` | Videos only: approximate time of the sampled frame in seconds. Omitted for images/PDFs. |
-| `input.kind` | `image`, `pdf`, or `video`, based on the actual bytes — not the filename or multipart `Content-Type`. |
-| `input.format` | `jpeg`, `png`, `webp`, `pdf`, `mp4`, `mov`, `webm`, or `mkv`. |
-| `input.pages_checked` | `1` for an image; number of rendered PDF pages; `0` for a video. |
-| `input.frames_checked` | Videos only: number of sampled frames analyzed. |
-| `input.duration_seconds` | Videos only: source duration in seconds. |
-| `input.sampling_interval_seconds` | Videos only: spacing between sampled frames. |
-| `processing_ms` | Server-side time including waiting for an inference slot. |
+| `status` | App-level approval: `1` only for `allow`; `0` for `review` and `block`. |
+| `message` | `the file is approved` for `allow`, `the file is under review` for `review`, `the file is rejected` for `block`. |
+| `data.reason` | Overall human-readable reason: the highest-scoring finding's description, or `No explicit nudity detected` when `decision` is `allow`. |
+| `data.score` | Highest explicit score across the image, PDF pages, or sampled video frames, rounded to 4 decimals (`0.0` if none). |
+| `data.model` | Detection model name: `nudenet-320n`. |
+| `data.kind` | `image`, `pdf`, or `video`, based on actual bytes — not filename or multipart `Content-Type`. |
+| `data.format` | `jpeg`, `png`, `webp`, `pdf`, `mp4`, `mov`, `webm`, or `mkv`. |
+| `data.bytes` | Uploaded file size in bytes. |
+| `data.pages_checked` | `1` for an image; number of rendered PDF pages; `0` for a video. |
+| `data.frames_checked` | Videos only: number of sampled frames analyzed. |
+| `data.duration_seconds` | Videos only: source duration in seconds. |
+| `data.sampling_interval_seconds` | Videos only: spacing between sampled frames. |
+| `data.findings` | Up to 50 highest-scoring findings at or above the review threshold. Empty for `allow`. |
+| `data.findings[].page` | `1` for an image; 1-based PDF page number for a PDF; sampled-frame number for a video. |
+| `data.findings[].reason` | Human-readable description for that finding, for example `Exposed female breast`. |
+| `data.findings[].score` | Finding confidence score (0–1). |
+| `data.findings[].box` | Normalized `x/y/width/height` (0–1) relative to the analyzed image, rendered PDF page, or sampled video frame. |
+| `data.findings[].timestamp_seconds` | Videos only: approximate time of the sampled frame in seconds. Omitted for images/PDFs. |
+| `data.thresholds` | Active thresholds: `review` and `block`. |
+| `data.processing_ms` | Server-side time including waiting for an inference slot. |
 
 For PDFs, keep the aspect ratio of each rendered page when mapping a `box`; rendering is capped at `MAX_PAGE_DIMENSION` on the longest side. For videos, `timestamp_seconds` is approximate; multiply the normalized box by the displayed video frame size at that time.
 
-Example video finding:
+Example video finding (an item inside `data.findings`):
 
 ```json
 {
@@ -260,19 +267,19 @@ NudeNet emits internal classes such as `FEMALE_BREAST_EXPOSED`, but the API does
 | `Exposed buttocks` | `BUTTOCKS_EXPOSED` |
 | `Exposed anus` | `ANUS_EXPOSED` |
 
-Everything else is ignored for the decision, including covered body parts, male chest, belly, feet, armpits, and faces. This avoids blocking ordinary dating photos such as shirtless beach or gym pictures. If your policy is stricter or you want different wording, edit `EXPLICIT_LABEL_DESCRIPTIONS` in `app/detection.py` and re-run the tests. When `allow` is returned, `reason` is `No explicit nudity detected`; when `review` or `block` is returned, top-level `reason` is the highest-scoring finding's description and each finding has its own `reason`.
+Everything else is ignored for the decision, including covered body parts, male chest, belly, feet, armpits, and faces. This avoids blocking ordinary dating photos such as shirtless beach or gym pictures. If your policy is stricter or you want different wording, edit `EXPLICIT_LABEL_DESCRIPTIONS` in `app/detection.py` and re-run the tests. When `allow` is returned, `data.reason` is `No explicit nudity detected`; when `review` or `block` is returned, `data.reason` is the highest-scoring finding's description and each item in `data.findings` has its own `reason`.
 
 Scores are rounded to 4 decimals, then compared with the thresholds:
 
-| Highest explicit score | `decision` | Recommended action |
-| --- | --- | --- |
-| `< 0.45` (`REVIEW_THRESHOLD`) | `allow` | Safe to publish automatically. |
-| `0.45` to `< 0.75` (`BLOCK_THRESHOLD`) | `review` | Do not publish yet; send to human moderation. |
-| `>= 0.75` | `block` | Reject the upload. |
+| Highest explicit score | `decision` | `status` | `message` | Recommended action |
+| --- | --- | --- | --- | --- |
+| `< 0.45` (`REVIEW_THRESHOLD`) | `allow` | `1` | `the file is approved` | Safe to publish automatically. |
+| `0.45` to `< 0.75` (`BLOCK_THRESHOLD`) | `review` | `0` | `the file is under review` | Do not publish yet; send to human moderation. |
+| `>= 0.75` | `block` | `0` | `the file is rejected` | Reject the upload. |
 
-For a PDF, every page is evaluated and the **highest-risk page wins**. For a video, every sampled frame is evaluated and the **riskiest sampled frame wins**; `page` is the sampled-frame number and `timestamp_seconds` tells the moderator where to look. `findings` for a `review`/`block` result includes the location.
+For a PDF, every page is evaluated and the **highest-risk page wins**. For a video, every sampled frame is evaluated and the **riskiest sampled frame wins**; `page` is the sampled-frame number and `timestamp_seconds` tells the moderator where to look. `data.findings` for a `review`/`block` result includes the location.
 
-Only `allow` should pass automatically. Treat `review` as pending, `block` as rejected, and any HTTP error as **not approved** (fail closed) in your upload workflow.
+Only `status == 1` (`decision == "allow"`) should pass automatically. Treat `review` as pending, `block` as rejected, and any HTTP error as **not approved** (fail closed) in your upload workflow.
 
 ## Configuration
 

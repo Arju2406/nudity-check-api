@@ -27,23 +27,26 @@ def test_supported_image_formats_are_allowed(
     assert response.status_code == 200
     body = response.json()
     assert body["decision"] == "allow"
-    assert body["reason"] == "No explicit nudity detected"
-    assert body["max_explicit_score"] == 0.0
+    assert body["status"] == 1
+    assert body["message"] == "the file is approved"
     assert "labels" not in body
-    assert body["findings"] == []
-    assert body["input"] == {
-        "kind": "image",
-        "format": expected_format,
-        "bytes": len(payload),
-        "pages_checked": 1,
-    }
-    assert body["model"] == {
-        "name": "nudenet-320n",
-        "review_threshold": 0.45,
-        "block_threshold": 0.75,
-    }
-    assert isinstance(body["processing_ms"], int)
-    assert body["processing_ms"] >= 0
+    assert "reason" not in body
+    assert "findings" not in body
+    data = body["data"]
+    assert data["reason"] == "No explicit nudity detected"
+    assert data["score"] == 0.0
+    assert data["model"] == "nudenet-320n"
+    assert data["kind"] == "image"
+    assert data["format"] == expected_format
+    assert data["bytes"] == len(payload)
+    assert data["pages_checked"] == 1
+    assert "frames_checked" not in data
+    assert "duration_seconds" not in data
+    assert "sampling_interval_seconds" not in data
+    assert data["findings"] == []
+    assert data["thresholds"] == {"review": 0.45, "block": 0.75}
+    assert isinstance(data["processing_ms"], int)
+    assert data["processing_ms"] >= 0
     assert len(fake_detector.calls) == 1
     assert fake_detector.calls[0][0:2] == (80, 60)
 
@@ -58,7 +61,7 @@ def test_rgba_png_with_transparency_is_supported(client, auth_headers) -> None:
     )
 
     assert response.status_code == 200
-    assert response.json()["input"]["format"] == "png"
+    assert response.json()["data"]["format"] == "png"
 
 
 def test_exif_orientation_is_applied_before_detection(client, auth_headers, fake_detector) -> None:
@@ -87,8 +90,8 @@ def test_content_sniffing_ignores_filename_and_declared_type(client, auth_header
     )
 
     assert response.status_code == 200
-    assert response.json()["input"]["format"] == "jpeg"
-    assert response.json()["input"]["kind"] == "image"
+    assert response.json()["data"]["format"] == "jpeg"
+    assert response.json()["data"]["kind"] == "image"
 
 
 def test_animated_webp_is_rejected(client, auth_headers, fake_detector) -> None:

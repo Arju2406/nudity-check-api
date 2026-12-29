@@ -32,10 +32,19 @@ def test_high_confidence_explicit_detection_blocks(make_client, auth_headers) ->
     assert response.status_code == 200
     body = response.json()
     assert body["decision"] == "block"
-    assert body["reason"] == "Exposed female breast"
+    assert body["status"] == 0
+    assert body["message"] == "the file is rejected"
+    assert set(body) == {"request_id", "decision", "status", "message", "data"}
+    data = body["data"]
+    assert data["reason"] == "Exposed female breast"
     assert "labels" not in body
-    assert body["max_explicit_score"] == 0.93
-    assert body["findings"] == [
+    assert data["score"] == 0.93
+    assert data["model"] == "nudenet-320n"
+    assert data["kind"] == "image"
+    assert data["format"] == "png"
+    assert data["bytes"] == len(PNG)
+    assert data["pages_checked"] == 1
+    assert data["findings"] == [
         {
             "page": 1,
             "reason": "Exposed female breast",
@@ -43,15 +52,12 @@ def test_high_confidence_explicit_detection_blocks(make_client, auth_headers) ->
             "box": {"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4},
         }
     ]
-    assert body["input"] == {
-        "kind": "image",
-        "format": "png",
-        "bytes": len(PNG),
-        "pages_checked": 1,
-    }
+    assert data["thresholds"] == {"review": 0.45, "block": 0.75}
+    assert isinstance(data["processing_ms"], int)
+    assert data["processing_ms"] >= 0
     assert body["request_id"] == response.headers["X-Request-ID"]
     assert "FEMALE_BREAST_EXPOSED" not in response.text
-    assert "label" not in body["findings"][0]
+    assert "label" not in data["findings"][0]
 
 
 @pytest.mark.parametrize(("label", "reason"), EXPLICIT_REASONS)
@@ -63,8 +69,10 @@ def test_each_explicit_class_maps_to_human_reason(
 
     body = response.json()
     assert body["decision"] == "block"
-    assert body["reason"] == reason
-    assert body["findings"][0]["reason"] == reason
+    assert body["status"] == 0
+    assert body["message"] == "the file is rejected"
+    assert body["data"]["reason"] == reason
+    assert body["data"]["findings"][0]["reason"] == reason
     assert label not in response.text
     assert "labels" not in body
 
@@ -76,9 +84,11 @@ def test_review_band_flags_for_human_review(make_client, auth_headers) -> None:
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == "review"
-    assert body["reason"] == "Exposed buttocks"
-    assert body["max_explicit_score"] == 0.6
-    assert [finding["reason"] for finding in body["findings"]] == ["Exposed buttocks"]
+    assert body["status"] == 0
+    assert body["message"] == "the file is under review"
+    assert body["data"]["reason"] == "Exposed buttocks"
+    assert body["data"]["score"] == 0.6
+    assert [finding["reason"] for finding in body["data"]["findings"]] == ["Exposed buttocks"]
 
 
 def test_below_review_threshold_allows_but_reports_score(make_client, auth_headers) -> None:
@@ -88,9 +98,11 @@ def test_below_review_threshold_allows_but_reports_score(make_client, auth_heade
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == "allow"
-    assert body["reason"] == "No explicit nudity detected"
-    assert body["max_explicit_score"] == 0.3
-    assert body["findings"] == []
+    assert body["status"] == 1
+    assert body["message"] == "the file is approved"
+    assert body["data"]["reason"] == "No explicit nudity detected"
+    assert body["data"]["score"] == 0.3
+    assert body["data"]["findings"] == []
     assert "labels" not in body
 
 
@@ -119,9 +131,11 @@ def test_non_explicit_labels_are_ignored(make_client, auth_headers, label: str) 
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == "allow"
-    assert body["reason"] == "No explicit nudity detected"
-    assert body["max_explicit_score"] == 0.0
-    assert body["findings"] == []
+    assert body["status"] == 1
+    assert body["message"] == "the file is approved"
+    assert body["data"]["reason"] == "No explicit nudity detected"
+    assert body["data"]["score"] == 0.0
+    assert body["data"]["findings"] == []
     assert "labels" not in body
 
 
@@ -137,8 +151,8 @@ def test_ignored_labels_do_not_inflate_max_score(make_client, auth_headers) -> N
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == "allow"
-    assert body["reason"] == "No explicit nudity detected"
-    assert body["max_explicit_score"] == 0.3
+    assert body["data"]["reason"] == "No explicit nudity detected"
+    assert body["data"]["score"] == 0.3
 
 
 @pytest.mark.parametrize(
@@ -156,16 +170,23 @@ def test_threshold_boundaries(make_client, auth_headers, score: float, expected:
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == expected
-    assert body["max_explicit_score"] == pytest.approx(score)
+    assert body["status"] == (1 if expected == "allow" else 0)
+    expected_message = {
+        "allow": "the file is approved",
+        "review": "the file is under review",
+        "block": "the file is rejected",
+    }[expected]
+    assert body["message"] == expected_message
+    assert body["data"]["score"] == pytest.approx(score)
 
 
 def test_scores_are_rounded_before_comparison(make_client, auth_headers) -> None:
     with make_client(detector=FakeDetector([detection(score=0.44996)])) as client:
         body = _post(client, auth_headers).json()
 
-    assert body["max_explicit_score"] == 0.45
+    assert body["data"]["score"] == 0.45
     assert body["decision"] == "review"
-    assert body["reason"] == "Exposed female breast"
+    assert body["data"]["reason"] == "Exposed female breast"
 
 
 def test_custom_thresholds_are_applied_and_reported(make_client, auth_headers) -> None:
@@ -175,11 +196,10 @@ def test_custom_thresholds_are_applied_and_reported(make_client, auth_headers) -
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == "review"
-    assert body["model"] == {
-        "name": "nudenet-320n",
-        "review_threshold": 0.3,
-        "block_threshold": 0.6,
-    }
+    assert body["status"] == 0
+    assert body["message"] == "the file is under review"
+    assert body["data"]["model"] == "nudenet-320n"
+    assert body["data"]["thresholds"] == {"review": 0.3, "block": 0.6}
 
 
 def test_findings_are_sorted_capped_and_reason_uses_highest_score(
@@ -199,20 +219,22 @@ def test_findings_are_sorted_capped_and_reason_uses_highest_score(
 
     body = response.json()
     assert body["decision"] == "block"
-    assert body["reason"] == "Exposed female breast"
+    assert body["status"] == 0
+    assert body["message"] == "the file is rejected"
+    assert body["data"]["reason"] == "Exposed female breast"
     assert "labels" not in body
-    assert len(body["findings"]) == 50
-    scores = [finding["score"] for finding in body["findings"]]
+    assert len(body["data"]["findings"]) == 50
+    scores = [finding["score"] for finding in body["data"]["findings"]]
     assert scores == sorted(scores, reverse=True)
     assert scores[0] == 0.99
     assert scores[-1] == 0.745
-    assert body["findings"][0]["reason"] == "Exposed female breast"
-    assert body["findings"][1]["reason"] == "Exposed buttocks"
-    assert {finding["reason"] for finding in body["findings"]} == {
+    assert body["data"]["findings"][0]["reason"] == "Exposed female breast"
+    assert body["data"]["findings"][1]["reason"] == "Exposed buttocks"
+    assert {finding["reason"] for finding in body["data"]["findings"]} == {
         "Exposed female breast",
         "Exposed buttocks",
     }
-    assert body["max_explicit_score"] == 0.99
+    assert body["data"]["score"] == 0.99
     assert "FEMALE_BREAST_EXPOSED" not in response.text
     assert "BUTTOCKS_EXPOSED" not in response.text
 
@@ -229,8 +251,10 @@ def test_top_level_reason_comes_from_highest_scoring_finding(make_client, auth_h
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == "block"
-    assert body["reason"] == "Exposed buttocks"
-    assert [finding["reason"] for finding in body["findings"]] == [
+    assert body["status"] == 0
+    assert body["message"] == "the file is rejected"
+    assert body["data"]["reason"] == "Exposed buttocks"
+    assert [finding["reason"] for finding in body["data"]["findings"]] == [
         "Exposed buttocks",
         "Exposed female breast",
     ]
@@ -248,10 +272,13 @@ def test_repeated_reasons_are_reported_per_finding(make_client, auth_headers) ->
     with make_client(detector=detector) as client:
         body = _post(client, auth_headers).json()
 
-    assert body["reason"] == "Exposed female breast"
-    assert [finding["reason"] for finding in body["findings"]] == [
+    assert body["decision"] == "block"
+    assert body["status"] == 0
+    assert body["message"] == "the file is rejected"
+    assert body["data"]["reason"] == "Exposed female breast"
+    assert [finding["reason"] for finding in body["data"]["findings"]] == [
         "Exposed female breast",
         "Exposed female breast",
         "Exposed anus",
     ]
-    assert [finding["score"] for finding in body["findings"]] == [0.9, 0.8, 0.5]
+    assert [finding["score"] for finding in body["data"]["findings"]] == [0.9, 0.8, 0.5]

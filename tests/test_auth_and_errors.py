@@ -171,7 +171,7 @@ def test_upload_at_exact_limit_is_accepted(make_client, auth_headers) -> None:
         )
 
     assert accepted.status_code == 200
-    assert accepted.json()["input"]["bytes"] == 1024
+    assert accepted.json()["data"]["bytes"] == 1024
     assert rejected.status_code == 413
     assert rejected.json()["error"]["code"] == "file_too_large"
 

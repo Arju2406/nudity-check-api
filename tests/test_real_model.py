@@ -51,23 +51,27 @@ def test_real_model_handles_benign_image_and_pdf() -> None:
     assert image_response.status_code == 200
     image_body = image_response.json()
     assert image_body["decision"] == "allow"
-    assert image_body["max_explicit_score"] == 0.0
-    assert image_body["model"] == {
-        "name": "nudenet-320n",
-        "review_threshold": 0.45,
-        "block_threshold": 0.75,
-    }
-    assert image_body["input"]["format"] == "jpeg"
-    assert image_body["processing_ms"] >= 0
+    assert image_body["status"] == 1
+    assert image_body["message"] == "the file is approved"
+    image_data = image_body["data"]
+    assert image_data["score"] == 0.0
+    assert image_data["reason"] == "No explicit nudity detected"
+    assert image_data["model"] == "nudenet-320n"
+    assert image_data["kind"] == "image"
+    assert image_data["format"] == "jpeg"
+    assert image_data["thresholds"] == {"review": 0.45, "block": 0.75}
+    assert image_data["processing_ms"] >= 0
 
     assert pdf_response.status_code == 200
     pdf_body = pdf_response.json()
     assert pdf_body["decision"] == "allow"
-    assert pdf_body["input"]["kind"] == "pdf"
-    assert pdf_body["input"]["pages_checked"] == 1
+    assert pdf_body["status"] == 1
+    assert pdf_body["data"]["kind"] == "pdf"
+    assert pdf_body["data"]["pages_checked"] == 1
 
     assert video_response.status_code == 200
     video_body = video_response.json()
     assert video_body["decision"] == "allow"
-    assert video_body["input"]["kind"] == "video"
-    assert video_body["input"]["frames_checked"] == 2
+    assert video_body["status"] == 1
+    assert video_body["data"]["kind"] == "video"
+    assert video_body["data"]["frames_checked"] == 2

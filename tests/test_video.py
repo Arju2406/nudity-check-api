@@ -39,19 +39,22 @@ def test_mp4_video_is_sampled_and_analyzed(client, auth_headers, fake_detector) 
     assert response.status_code == 200
     body = response.json()
     assert body["decision"] == "allow"
-    assert body["reason"] == "No explicit nudity detected"
-    assert body["max_explicit_score"] == 0.0
+    assert body["status"] == 1
+    assert body["message"] == "the file is approved"
     assert "labels" not in body
-    assert body["findings"] == []
-    assert body["input"] == {
-        "kind": "video",
-        "format": "mp4",
-        "bytes": len(payload),
-        "pages_checked": 0,
-        "frames_checked": 6,
-        "duration_seconds": 6.0,
-        "sampling_interval_seconds": 1.0,
-    }
+    data = body["data"]
+    assert data["reason"] == "No explicit nudity detected"
+    assert data["score"] == 0.0
+    assert data["model"] == "nudenet-320n"
+    assert data["findings"] == []
+    assert data["kind"] == "video"
+    assert data["format"] == "mp4"
+    assert data["bytes"] == len(payload)
+    assert data["pages_checked"] == 0
+    assert data["frames_checked"] == 6
+    assert data["duration_seconds"] == 6.0
+    assert data["sampling_interval_seconds"] == 1.0
+    assert data["thresholds"] == {"review": 0.45, "block": 0.75}
     assert len(fake_detector.calls) == 6
     assert fake_detector.calls[0][0:2] == (320, 180)
 
@@ -76,10 +79,11 @@ def test_video_formats_are_detected_from_content(
     assert response.status_code == 200
     body = response.json()
     assert body["decision"] == "allow"
-    assert body["input"]["kind"] == "video"
-    assert body["input"]["format"] == expected_format
-    assert body["input"]["frames_checked"] == 3
-    assert body["input"]["duration_seconds"] == 3.0
+    assert body["status"] == 1
+    assert body["data"]["kind"] == "video"
+    assert body["data"]["format"] == expected_format
+    assert body["data"]["frames_checked"] == 3
+    assert body["data"]["duration_seconds"] == 3.0
     assert len(fake_detector.calls) == 3
 
 
@@ -96,9 +100,9 @@ def test_video_content_sniffing_ignores_filename(client, auth_headers) -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert body["input"]["kind"] == "video"
-    assert body["input"]["format"] == "mp4"
-    assert body["input"]["frames_checked"] == 2
+    assert body["data"]["kind"] == "video"
+    assert body["data"]["format"] == "mp4"
+    assert body["data"]["frames_checked"] == 2
 
 
 def test_video_finding_includes_frame_number_and_timestamp(make_client, auth_headers) -> None:
@@ -110,8 +114,10 @@ def test_video_finding_includes_frame_number_and_timestamp(make_client, auth_hea
         body = _post(client, auth_headers, make_video("mp4", duration=6.0)).json()
 
     assert body["decision"] == "block"
-    assert body["reason"] == "Exposed female breast"
-    assert body["findings"] == [
+    assert body["status"] == 0
+    assert body["message"] == "the file is rejected"
+    assert body["data"]["reason"] == "Exposed female breast"
+    assert body["data"]["findings"] == [
         {
             "page": 3,
             "reason": "Exposed female breast",
@@ -131,10 +137,14 @@ def test_video_review_band_is_flagged(make_client, auth_headers) -> None:
         body = _post(client, auth_headers, make_video("mp4", duration=6.0)).json()
 
     assert body["decision"] == "review"
-    assert body["reason"] == "Exposed buttocks"
-    assert body["findings"][0]["page"] == 2
-    assert body["findings"][0]["reason"] == "Exposed buttocks"
-    assert body["findings"][0]["timestamp_seconds"] == 1.0
+    assert body["status"] == 0
+    assert body["message"] == "the file is under review"
+    assert body["data"]["reason"] == "Exposed buttocks"
+    assert body["data"]["score"] == 0.6
+    finding = body["data"]["findings"][0]
+    assert finding["page"] == 2
+    assert finding["reason"] == "Exposed buttocks"
+    assert finding["timestamp_seconds"] == 1.0
     assert "labels" not in body
 
 
@@ -150,9 +160,9 @@ def test_longer_video_spreads_samples_to_cover_full_duration(make_client, auth_h
 
     assert response.status_code == 200
     body = response.json()
-    assert body["input"]["frames_checked"] == 4
-    assert body["input"]["duration_seconds"] == 10.0
-    assert body["input"]["sampling_interval_seconds"] == 2.5
+    assert body["data"]["frames_checked"] == 4
+    assert body["data"]["duration_seconds"] == 10.0
+    assert body["data"]["sampling_interval_seconds"] == 2.5
     assert len(detector.calls) == 4
 
 
@@ -168,8 +178,8 @@ def test_video_sample_fps_is_used_for_short_videos(make_client, auth_headers) ->
 
     assert response.status_code == 200
     body = response.json()
-    assert body["input"]["frames_checked"] == 10
-    assert body["input"]["sampling_interval_seconds"] == 0.5
+    assert body["data"]["frames_checked"] == 10
+    assert body["data"]["sampling_interval_seconds"] == 0.5
     assert len(detector.calls) == 10
 
 

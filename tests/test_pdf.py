@@ -32,12 +32,14 @@ def test_multi_page_pdf_is_scanned_page_by_page(client, auth_headers, fake_detec
     assert response.status_code == 200
     body = response.json()
     assert body["decision"] == "allow"
-    assert body["input"] == {
-        "kind": "pdf",
-        "format": "pdf",
-        "bytes": len(payload),
-        "pages_checked": 2,
-    }
+    assert body["status"] == 1
+    assert body["message"] == "the file is approved"
+    data = body["data"]
+    assert data["kind"] == "pdf"
+    assert data["format"] == "pdf"
+    assert data["bytes"] == len(payload)
+    assert data["pages_checked"] == 2
+    assert data["reason"] == "No explicit nudity detected"
     assert len(fake_detector.calls) == 2
     assert fake_detector.calls[0][0:2] == (600, 800)
     assert fake_detector.calls[1][0:2] == (600, 800)
@@ -55,8 +57,13 @@ def test_finding_on_later_pdf_page_blocks(make_client, auth_headers) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["decision"] == "block"
-    assert body["input"]["pages_checked"] == 2
-    assert body["findings"] == [
+    assert body["status"] == 0
+    assert body["message"] == "the file is rejected"
+    data = body["data"]
+    assert data["pages_checked"] == 2
+    assert data["reason"] == "Exposed female breast"
+    assert data["score"] == 0.91
+    assert data["findings"] == [
         {
             "page": 2,
             "reason": "Exposed female breast",
@@ -78,8 +85,8 @@ def test_pdf_content_is_detected_even_when_named_as_image(client, auth_headers) 
     )
 
     assert response.status_code == 200
-    assert response.json()["input"]["kind"] == "pdf"
-    assert response.json()["input"]["format"] == "pdf"
+    assert response.json()["data"]["kind"] == "pdf"
+    assert response.json()["data"]["format"] == "pdf"
 
 
 def test_too_many_pdf_pages_is_rejected_without_inference(make_client, auth_headers) -> None:
@@ -150,5 +157,5 @@ def test_image_inside_pdf_still_works(client, auth_headers) -> None:
     )
 
     assert response.status_code == 200
-    assert response.json()["input"]["kind"] == "image"
-    assert response.json()["input"]["format"] == "jpeg"
+    assert response.json()["data"]["kind"] == "image"
+    assert response.json()["data"]["format"] == "jpeg"

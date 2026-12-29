@@ -25,15 +25,25 @@ from .schemas import (
     BoundingBox,
     ErrorResponse,
     Finding,
-    InputSummary,
-    ModelSummary,
+    ModerationData,
     ModerationResponse,
+    Thresholds,
 )
 
 logger = logging.getLogger(__name__)
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _READ_CHUNK_BYTES = 1024 * 1024
+
+
+def _status_and_message(decision: str) -> tuple[int, str]:
+    """Map a moderation decision to the app-level status and message."""
+
+    if decision == "allow":
+        return 1, "the file is approved"
+    if decision == "block":
+        return 0, "the file is rejected"
+    return 0, "the file is under review"
 
 
 async def _read_upload(file: UploadFile, max_bytes: int) -> bytes:
@@ -206,27 +216,17 @@ def create_app(
             processing_ms,
         )
 
+        status, message = _status_and_message(result.decision)
+
         return ModerationResponse(
             request_id=request_id,
             decision=result.decision,
-            reason=result.reason,
-            max_explicit_score=result.max_explicit_score,
-            findings=[
-                Finding(
-                    page=finding.page,
-                    reason=finding.reason,
-                    score=finding.score,
-                    box=BoundingBox(
-                        x=finding.box.x,
-                        y=finding.box.y,
-                        width=finding.box.width,
-                        height=finding.box.height,
-                    ),
-                    timestamp_seconds=finding.timestamp_seconds,
-                )
-                for finding in result.findings
-            ],
-            input=InputSummary(
+            status=status,
+            message=message,
+            data=ModerationData(
+                reason=result.reason,
+                score=result.max_explicit_score,
+                model=MODEL_NAME,
                 kind=result.input.kind,
                 format=result.input.format,
                 bytes=result.input.bytes,
@@ -234,13 +234,27 @@ def create_app(
                 frames_checked=result.input.frames_checked,
                 duration_seconds=result.input.duration_seconds,
                 sampling_interval_seconds=result.input.sampling_interval_seconds,
+                findings=[
+                    Finding(
+                        page=finding.page,
+                        reason=finding.reason,
+                        score=finding.score,
+                        box=BoundingBox(
+                            x=finding.box.x,
+                            y=finding.box.y,
+                            width=finding.box.width,
+                            height=finding.box.height,
+                        ),
+                        timestamp_seconds=finding.timestamp_seconds,
+                    )
+                    for finding in result.findings
+                ],
+                thresholds=Thresholds(
+                    review=settings.review_threshold,
+                    block=settings.block_threshold,
+                ),
+                processing_ms=processing_ms,
             ),
-            model=ModelSummary(
-                name=MODEL_NAME,
-                review_threshold=settings.review_threshold,
-                block_threshold=settings.block_threshold,
-            ),
-            processing_ms=processing_ms,
         )
 
     return app
