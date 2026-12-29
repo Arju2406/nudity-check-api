@@ -1,0 +1,8 @@
+# Runtime dependencies (Python 3.11+)
+fastapi==0.165.0
+pydantic==2.14.4
+uvicorn[standard]==0.54.0
+python-multipart==0.0.34
+pillow==11.3.0
+pypdfium2==5.16.1
+nudenet==3.4.2
