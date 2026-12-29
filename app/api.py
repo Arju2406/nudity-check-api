@@ -21,14 +21,7 @@ from .config import Settings
 from .detection import MODEL_NAME, Detector, NudenetDetector
 from .errors import ApiError, register_exception_handlers
 from .moderation import moderate_bytes
-from .schemas import (
-    BoundingBox,
-    ErrorResponse,
-    Finding,
-    ModerationData,
-    ModerationResponse,
-    Thresholds,
-)
+from .schemas import ErrorResponse, ModerationData, ModerationResponse, Thresholds
 
 logger = logging.getLogger(__name__)
 
@@ -202,7 +195,7 @@ def create_app(
 
         logger.info(
             "moderation_complete request_id=%s decision=%s kind=%s format=%s "
-            "pages=%d frames=%s duration_s=%s bytes=%d findings=%d duration_ms=%d",
+            "pages=%d frames=%d duration_s=%s bytes=%d score=%s duration_ms=%d",
             request_id,
             result.decision,
             result.input.kind,
@@ -211,7 +204,7 @@ def create_app(
             result.input.frames_checked,
             result.input.duration_seconds,
             result.input.bytes,
-            len(result.findings),
+            result.max_explicit_score,
             processing_ms,
         )
 
@@ -232,25 +225,6 @@ def create_app(
                 frames_checked=result.input.frames_checked,
                 duration_seconds=result.input.duration_seconds,
                 sampling_interval_seconds=result.input.sampling_interval_seconds,
-                findings=[
-                    Finding(
-                        page=finding.page,
-                        reason=finding.reason,
-                        score=finding.score,
-                        box=BoundingBox(
-                            x=finding.box.x,
-                            y=finding.box.y,
-                            width=finding.box.width,
-                            height=finding.box.height,
-                        ),
-                        timestamp_seconds=(
-                            finding.timestamp_seconds
-                            if finding.timestamp_seconds is not None
-                            else 0.0
-                        ),
-                    )
-                    for finding in result.findings
-                ],
                 thresholds=Thresholds(
                     review=settings.review_threshold,
                     block=settings.block_threshold,

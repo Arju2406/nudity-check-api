@@ -46,7 +46,7 @@ def test_mp4_video_is_sampled_and_analyzed(client, auth_headers, fake_detector) 
     assert data["reason"] == "No explicit nudity detected"
     assert data["score"] == 0.0
     assert data["model"] == "nudenet-320n"
-    assert data["findings"] == []
+    assert "findings" not in data
     assert data["kind"] == "video"
     assert data["format"] == "mp4"
     assert data["bytes"] == len(payload)
@@ -105,7 +105,7 @@ def test_video_content_sniffing_ignores_filename(client, auth_headers) -> None:
     assert body["data"]["frames_checked"] == 2
 
 
-def test_video_finding_includes_frame_number_and_timestamp(make_client, auth_headers) -> None:
+def test_video_detection_returns_single_top_result(make_client, auth_headers) -> None:
     detector = _six_frame_detections(
         2, [detection("FEMALE_BREAST_EXPOSED", 0.91, (0.2, 0.3, 0.1, 0.2))]
     )
@@ -117,15 +117,8 @@ def test_video_finding_includes_frame_number_and_timestamp(make_client, auth_hea
     assert body["status"] == 0
     assert body["message"] == "the file is rejected"
     assert body["data"]["reason"] == "Exposed female breast"
-    assert body["data"]["findings"] == [
-        {
-            "page": 3,
-            "reason": "Exposed female breast",
-            "score": 0.91,
-            "box": {"x": 0.2, "y": 0.3, "width": 0.1, "height": 0.2},
-            "timestamp_seconds": 2.0,
-        }
-    ]
+    assert body["data"]["score"] == 0.91
+    assert "findings" not in body["data"]
     assert "labels" not in body
     assert "FEMALE_BREAST_EXPOSED" not in str(body)
 
@@ -141,10 +134,7 @@ def test_video_review_band_is_flagged(make_client, auth_headers) -> None:
     assert body["message"] == "the file is under review"
     assert body["data"]["reason"] == "Exposed buttocks"
     assert body["data"]["score"] == 0.6
-    finding = body["data"]["findings"][0]
-    assert finding["page"] == 2
-    assert finding["reason"] == "Exposed buttocks"
-    assert finding["timestamp_seconds"] == 1.0
+    assert "findings" not in body["data"]
     assert "labels" not in body
 
 

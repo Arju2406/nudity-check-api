@@ -12,7 +12,6 @@ from .media import open_media
 
 Decision = Literal["allow", "review", "block"]
 
-MAX_FINDINGS_IN_RESPONSE = 50
 NO_EXPLICIT_NUDITY_REASON = "No explicit nudity detected"
 
 
@@ -41,17 +40,19 @@ class ModerationResult:
     decision: Decision
     reason: str
     max_explicit_score: float
-    findings: list[Finding]
     input: InputSummary
 
 
 def moderate_bytes(data: bytes, settings: Settings, detector: Detector) -> ModerationResult:
-    """Analyze every frame/page and return a moderation decision.
+    """Analyze every frame/page and return one moderation result.
 
     ``allow``  - no explicit label reached the review threshold.
     ``review`` - at least one explicit label reached the review threshold but
                  none reached the block threshold; route to human moderation.
     ``block``  - at least one explicit label reached the block threshold.
+
+    The response returns only the single highest-scoring explicit detection
+    (reason + score), not the full findings list.
     """
 
     explicit_findings: list[Finding] = []
@@ -91,14 +92,12 @@ def moderate_bytes(data: bytes, settings: Settings, detector: Detector) -> Moder
         finding for finding in explicit_findings if finding.score >= settings.review_threshold
     ]
     flagged.sort(key=lambda finding: (-finding.score, finding.page, finding.reason))
-    returned = flagged[:MAX_FINDINGS_IN_RESPONSE]
     top_reason = flagged[0].reason if flagged else NO_EXPLICIT_NUDITY_REASON
 
     return ModerationResult(
         decision=decision,
         reason=top_reason,
         max_explicit_score=max_score,
-        findings=returned,
         input=InputSummary(
             kind=media_info.kind,
             format=media_info.format,

@@ -55,11 +55,10 @@ def test_supported_image_formats_are_allowed(
         "frames_checked",
         "duration_seconds",
         "sampling_interval_seconds",
-        "findings",
         "thresholds",
         "processing_ms",
     }
-    assert data["findings"] == []
+    assert "findings" not in data
     assert data["thresholds"] == {"review": 0.45, "block": 0.75}
     assert isinstance(data["processing_ms"], int)
     assert data["processing_ms"] >= 0

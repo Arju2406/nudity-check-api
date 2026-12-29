@@ -4,7 +4,7 @@ A small, self-hosted FastAPI service for a dating app to screen profile uploads 
 
 - Endpoint: `POST /v1/check` (multipart field `file`)
 - Auth: `Authorization: Bearer <API_TOKEN>` or `X-API-Key: <API_TOKEN>`
-- Output: app-level `status` (`1` = approved, `0` = not approved), `message`, and `data` containing `decision`, the human-readable `reason`, score, file info, findings, boxes, and page/timestamp locations
+- Output: app-level `status` (`1` = approved, `0` = not approved), `message`, and `data` containing `decision`, the single top human-readable `reason`, top `score`, and file info
 - Runtime: Python 3.12, deployed as a native Render web service — no Docker required
 
 ## How it works (short)
@@ -166,29 +166,21 @@ if result["status"] != 1:
     "frames_checked": 1,
     "duration_seconds": 0.0,
     "sampling_interval_seconds": 0.0,
-    "findings": [
-      {
-        "page": 1,
-        "reason": "Exposed female breast",
-        "score": 0.9312,
-        "box": { "x": 0.4125, "y": 0.218, "width": 0.201, "height": 0.256 }
-      }
-    ],
     "thresholds": { "review": 0.45, "block": 0.75 },
     "processing_ms": 184
   }
 }
 ```
 
-Processed files return HTTP **200** for all three decisions; use the JSON `status` field (`1` or `0`) for approval. HTTP 4xx/5xx responses are errors. Every successful response uses the **same keys** for images, PDFs, and videos; video-only fields are `0`/`0.0` for images and PDFs, and `findings[].timestamp_seconds` is `0.0` for images and PDFs. There is no `request_id` in the body; use the `X-Request-ID` response header for tracing.
+Processed files return HTTP **200** for all three decisions; use the JSON `status` field (`1` or `0`) for approval. HTTP 4xx/5xx responses are errors. Every successful response uses the **same keys** for images, PDFs, and videos; video-only fields are `0`/`0.0` for images and PDFs. There is no `findings` array and no `request_id` in the body — only the single highest-scoring result (`data.reason` + `data.score`) is returned. Use the `X-Request-ID` response header for tracing.
 
 | Field | Meaning |
 | --- | --- |
 | `status` | App-level approval: `1` only for `allow`; `0` for `review` and `block`. |
 | `message` | `the file is approved` for `allow`, `the file is under review` for `review`, `the file is rejected` for `block`. |
 | `data.decision` | `allow`, `review`, or `block` — see [decisions](#how-decisions-work). |
-| `data.reason` | Overall human-readable reason: the highest-scoring finding's description, or `No explicit nudity detected` when `data.decision` is `allow`. |
-| `data.score` | Highest explicit score across the image, PDF pages, or sampled video frames, rounded to 4 decimals (`0.0` if none). |
+| `data.reason` | Single overall human-readable reason: the highest-scoring detection's description, or `No explicit nudity detected` when `data.decision` is `allow`. |
+| `data.score` | Single highest explicit score across the image, PDF pages, or sampled video frames, rounded to 4 decimals (`0.0` if none). |
 | `data.model` | Detection model name: `nudenet-320n`. |
 | `data.kind` | `image`, `pdf`, or `video`, based on actual bytes — not filename or multipart `Content-Type`. |
 | `data.format` | `jpeg`, `png`, `webp`, `pdf`, `mp4`, `mov`, `webm`, or `mkv`. |
@@ -197,28 +189,10 @@ Processed files return HTTP **200** for all three decisions; use the JSON `statu
 | `data.frames_checked` | Frames analyzed by the model: `1` for an image, PDF page count, or sampled frames for a video. |
 | `data.duration_seconds` | Video duration in seconds; `0.0` for images and PDFs. |
 | `data.sampling_interval_seconds` | Video frame-sampling interval in seconds; `0.0` for images and PDFs. |
-| `data.findings` | Up to 50 highest-scoring findings at or above the review threshold. Empty for `allow`. |
-| `data.findings[].page` | `1` for an image; 1-based PDF page number for a PDF; sampled-frame number for a video. |
-| `data.findings[].reason` | Human-readable description for that finding, for example `Exposed female breast`. |
-| `data.findings[].score` | Finding confidence score (0–1). |
-| `data.findings[].box` | Normalized `x/y/width/height` (0–1) relative to the analyzed image, rendered PDF page, or sampled video frame. |
-| `data.findings[].timestamp_seconds` | Videos: approximate time of the sampled frame in seconds; `0.0` for images and PDFs. |
 | `data.thresholds` | Active thresholds: `review` and `block`. |
 | `data.processing_ms` | Server-side time including waiting for an inference slot. |
 
-For PDFs, keep the aspect ratio of each rendered page when mapping a `box`; rendering is capped at `MAX_PAGE_DIMENSION` on the longest side. For videos, `timestamp_seconds` is approximate; multiply the normalized box by the displayed video frame size at that time.
-
-Example video finding (an item inside `data.findings`):
-
-```json
-{
-  "page": 3,
-  "reason": "Exposed female breast",
-  "score": 0.91,
-  "box": { "x": 0.2, "y": 0.3, "width": 0.1, "height": 0.2 },
-  "timestamp_seconds": 2.0
-}
-```
+If several detections occur on an image, PDF, or video, they are reduced to the **one highest-scoring result**: `data.reason` and `data.score`. No findings array, bounding boxes, page numbers, or frame timestamps are returned.
 
 #### Error response
 
@@ -266,7 +240,7 @@ NudeNet emits internal classes such as `FEMALE_BREAST_EXPOSED`, but the API does
 | `Exposed buttocks` | `BUTTOCKS_EXPOSED` |
 | `Exposed anus` | `ANUS_EXPOSED` |
 
-Everything else is ignored for the decision, including covered body parts, male chest, belly, feet, armpits, and faces. This avoids blocking ordinary dating photos such as shirtless beach or gym pictures. If your policy is stricter or you want different wording, edit `EXPLICIT_LABEL_DESCRIPTIONS` in `app/detection.py` and re-run the tests. When `allow` is returned, `data.reason` is `No explicit nudity detected`; when `review` or `block` is returned, `data.reason` is the highest-scoring finding's description and each item in `data.findings` has its own `reason`.
+Everything else is ignored for the decision, including covered body parts, male chest, belly, feet, armpits, and faces. This avoids blocking ordinary dating photos such as shirtless beach or gym pictures. If your policy is stricter or you want different wording, edit `EXPLICIT_LABEL_DESCRIPTIONS` in `app/detection.py` and re-run the tests. When `allow` is returned, `data.reason` is `No explicit nudity detected`; when `review` or `block` is returned, `data.reason` is the single highest-scoring detection's description and `data.score` is its score.
 
 Scores are rounded to 4 decimals, then compared with the thresholds:
 
@@ -276,7 +250,7 @@ Scores are rounded to 4 decimals, then compared with the thresholds:
 | `0.45` to `< 0.75` (`BLOCK_THRESHOLD`) | `review` | `0` | `the file is under review` | Do not publish yet; send to human moderation. |
 | `>= 0.75` | `block` | `0` | `the file is rejected` | Reject the upload. |
 
-For a PDF, every page is evaluated and the **highest-risk page wins**. For a video, every sampled frame is evaluated and the **riskiest sampled frame wins**; `page` is the sampled-frame number and `timestamp_seconds` tells the moderator where to look. `data.findings` for a `review`/`block` result includes the location.
+For a PDF, every page is evaluated and the **highest-risk page wins**. For a video, every sampled frame is evaluated and the **riskiest sampled frame wins**. Only that single top result (`data.reason` + `data.score`) is returned; individual pages/frames are not listed.
 
 Only `status == 1` (`data.decision == "allow"`) should pass automatically. Treat `review` as pending, `block` as rejected, and any HTTP error as **not approved** (fail closed) in your upload workflow.
 
@@ -310,7 +284,7 @@ All settings are environment variables. `.env.example` lists every option. Inval
 - **PDFs:** every page is rendered and checked. Password-protected PDFs are rejected because their content cannot be inspected. Encrypted-with-owner-password-only PDFs that open without a password are supported.
 - **Videos:** MP4, MOV, WebM, and MKV containers with a video stream. FFmpeg extracts up to `MAX_VIDEO_FRAMES` frames across the full duration, scales them within `VIDEO_FRAME_MAX_DIMENSION`, and NudeNet checks each frame. Audio is ignored. Corrupt, over-duration, or audio-only MP4s are rejected. Video input goes to a temporary directory and is deleted after the request.
 - **Animated images** are rejected (`415`) instead of checking only the first frame, because later frames could otherwise hide content. Convert them to video and upload the video instead.
-- **No storage:** uploads remain in memory, the multipart spool, or a temporary directory cleaned up after the request. Application logs contain request ID, decision, kind/format, page/frame count, duration, byte count, finding count, and timing — not filenames, file bytes, or tokens.
+- **No storage:** uploads remain in memory, the multipart spool, or a temporary directory cleaned up after the request. Application logs contain request ID, decision, kind/format, page/frame count, duration, byte count, top score, and timing — not filenames, file bytes, or tokens.
 
 ## Testing
 
@@ -340,7 +314,7 @@ app/
   api.py          FastAPI app factory, request ID middleware, routes
   auth.py         Static bearer/X-API-Key token check
   config.py       Environment settings and validation
-  detection.py    NudeNet wrapper, explicit-class-to-reason map, box normalization
+  detection.py    NudeNet wrapper and explicit-class-to-reason map
   errors.py       Uniform JSON error handlers
   media.py        Image decoding, PDF rendering, video frame extraction, limits
   moderation.py   Threshold policy and result aggregation

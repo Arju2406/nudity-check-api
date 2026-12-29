@@ -66,15 +66,7 @@ def test_finding_on_later_pdf_page_blocks(make_client, auth_headers) -> None:
     assert data["pages_checked"] == 2
     assert data["reason"] == "Exposed female breast"
     assert data["score"] == 0.91
-    assert data["findings"] == [
-        {
-            "page": 2,
-            "reason": "Exposed female breast",
-            "score": 0.91,
-            "box": {"x": 0.2, "y": 0.3, "width": 0.1, "height": 0.2},
-            "timestamp_seconds": 0.0,
-        }
-    ]
+    assert "findings" not in data
 
 
 def test_pdf_content_is_detected_even_when_named_as_image(client, auth_headers) -> None:
