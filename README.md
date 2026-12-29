@@ -162,17 +162,13 @@ if result["status"] != 1:
     "kind": "image",
     "format": "jpeg",
     "bytes": 26324,
-    "pages_checked": 1,
-    "frames_checked": 1,
-    "duration_seconds": 0.0,
-    "sampling_interval_seconds": 0.0,
     "thresholds": { "review": 0.45, "block": 0.75 },
     "processing_ms": 184
   }
 }
 ```
 
-Processed files return HTTP **200** for all three decisions; use the JSON `status` field (`1` or `0`) for approval. HTTP 4xx/5xx responses are errors. Every successful response uses the **same keys** for images, PDFs, and videos; video-only fields are `0`/`0.0` for images and PDFs. There is no `findings` array and no `request_id` in the body — only the single highest-scoring result (`data.reason` + `data.score`) is returned. Use the `X-Request-ID` response header for tracing.
+Processed files return HTTP **200** for all three decisions; use the JSON `status` field (`1` or `0`) for approval. HTTP 4xx/5xx responses are errors. Every successful response uses the **same keys** for images, PDFs, and videos. There is no `findings` array, no `pages_checked`/`frames_checked`/`duration_seconds`/`sampling_interval_seconds`, and no `request_id` in the body — only the single highest-scoring result (`data.reason` + `data.score`) is returned. Use the `X-Request-ID` response header for tracing.
 
 | Field | Meaning |
 | --- | --- |
@@ -185,14 +181,10 @@ Processed files return HTTP **200** for all three decisions; use the JSON `statu
 | `data.kind` | `image`, `pdf`, or `video`, based on actual bytes — not filename or multipart `Content-Type`. |
 | `data.format` | `jpeg`, `png`, `webp`, `pdf`, `mp4`, `mov`, `webm`, or `mkv`. |
 | `data.bytes` | Uploaded file size in bytes. |
-| `data.pages_checked` | `1` for an image; number of rendered PDF pages; `0` for a video. |
-| `data.frames_checked` | Frames analyzed by the model: `1` for an image, PDF page count, or sampled frames for a video. |
-| `data.duration_seconds` | Video duration in seconds; `0.0` for images and PDFs. |
-| `data.sampling_interval_seconds` | Video frame-sampling interval in seconds; `0.0` for images and PDFs. |
 | `data.thresholds` | Active thresholds: `review` and `block`. |
 | `data.processing_ms` | Server-side time including waiting for an inference slot. |
 
-If several detections occur on an image, PDF, or video, they are reduced to the **one highest-scoring result**: `data.reason` and `data.score`. No findings array, bounding boxes, page numbers, or frame timestamps are returned.
+If several detections occur on an image, PDF, or video, they are reduced to the **one highest-scoring result**: `data.reason` and `data.score`. No findings array, bounding boxes, page numbers, frame counters, duration, sampling interval, or frame timestamps are returned.
 
 #### Error response
 

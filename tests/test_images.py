@@ -39,10 +39,6 @@ def test_supported_image_formats_are_allowed(
     assert data["kind"] == "image"
     assert data["format"] == expected_format
     assert data["bytes"] == len(payload)
-    assert data["pages_checked"] == 1
-    assert data["frames_checked"] == 1
-    assert data["duration_seconds"] == 0.0
-    assert data["sampling_interval_seconds"] == 0.0
     assert set(data) == {
         "decision",
         "reason",
@@ -51,14 +47,17 @@ def test_supported_image_formats_are_allowed(
         "kind",
         "format",
         "bytes",
+        "thresholds",
+        "processing_ms",
+    }
+    for removed_field in (
         "pages_checked",
         "frames_checked",
         "duration_seconds",
         "sampling_interval_seconds",
-        "thresholds",
-        "processing_ms",
-    }
-    assert "findings" not in data
+        "findings",
+    ):
+        assert removed_field not in data
     assert data["thresholds"] == {"review": 0.45, "block": 0.75}
     assert isinstance(data["processing_ms"], int)
     assert data["processing_ms"] >= 0

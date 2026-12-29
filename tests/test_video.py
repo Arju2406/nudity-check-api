@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from app.config import Settings
+from app.media import _video_sampling_interval
 from tests.helpers import (
     FakeDetector,
     SequenceDetector,
@@ -50,10 +52,14 @@ def test_mp4_video_is_sampled_and_analyzed(client, auth_headers, fake_detector) 
     assert data["kind"] == "video"
     assert data["format"] == "mp4"
     assert data["bytes"] == len(payload)
-    assert data["pages_checked"] == 0
-    assert data["frames_checked"] == 6
-    assert data["duration_seconds"] == 6.0
-    assert data["sampling_interval_seconds"] == 1.0
+    for removed_field in (
+        "pages_checked",
+        "frames_checked",
+        "duration_seconds",
+        "sampling_interval_seconds",
+        "findings",
+    ):
+        assert removed_field not in data
     assert data["thresholds"] == {"review": 0.45, "block": 0.75}
     assert len(fake_detector.calls) == 6
     assert fake_detector.calls[0][0:2] == (320, 180)
@@ -82,8 +88,8 @@ def test_video_formats_are_detected_from_content(
     assert body["status"] == 1
     assert body["data"]["kind"] == "video"
     assert body["data"]["format"] == expected_format
-    assert body["data"]["frames_checked"] == 3
-    assert body["data"]["duration_seconds"] == 3.0
+    assert "frames_checked" not in body["data"]
+    assert "duration_seconds" not in body["data"]
     assert len(fake_detector.calls) == 3
 
 
@@ -102,7 +108,7 @@ def test_video_content_sniffing_ignores_filename(client, auth_headers) -> None:
     body = response.json()
     assert body["data"]["kind"] == "video"
     assert body["data"]["format"] == "mp4"
-    assert body["data"]["frames_checked"] == 2
+    assert "frames_checked" not in body["data"]
 
 
 def test_video_detection_returns_single_top_result(make_client, auth_headers) -> None:
@@ -150,9 +156,10 @@ def test_longer_video_spreads_samples_to_cover_full_duration(make_client, auth_h
 
     assert response.status_code == 200
     body = response.json()
-    assert body["data"]["frames_checked"] == 4
-    assert body["data"]["duration_seconds"] == 10.0
-    assert body["data"]["sampling_interval_seconds"] == 2.5
+    assert body["data"]["decision"] == "allow"
+    assert "frames_checked" not in body["data"]
+    assert "duration_seconds" not in body["data"]
+    assert "sampling_interval_seconds" not in body["data"]
     assert len(detector.calls) == 4
 
 
@@ -168,9 +175,18 @@ def test_video_sample_fps_is_used_for_short_videos(make_client, auth_headers) ->
 
     assert response.status_code == 200
     body = response.json()
-    assert body["data"]["frames_checked"] == 10
-    assert body["data"]["sampling_interval_seconds"] == 0.5
+    assert body["data"]["decision"] == "allow"
+    assert "frames_checked" not in body["data"]
+    assert "sampling_interval_seconds" not in body["data"]
     assert len(detector.calls) == 10
+
+
+def test_sampling_interval_spreads_frames_across_duration() -> None:
+    spread = Settings(api_token="x" * 40, max_video_frames=4)
+    target_fps = Settings(api_token="x" * 40, max_video_frames=12, video_sample_fps=2.0)
+
+    assert _video_sampling_interval(10.0, spread) == 2.5
+    assert _video_sampling_interval(5.0, target_fps) == 0.5
 
 
 def test_video_frames_are_scaled_behind_cap(make_client, auth_headers) -> None:

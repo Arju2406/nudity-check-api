@@ -45,11 +45,14 @@ def test_high_confidence_explicit_detection_blocks(make_client, auth_headers) ->
     assert data["kind"] == "image"
     assert data["format"] == "png"
     assert data["bytes"] == len(PNG)
-    assert data["pages_checked"] == 1
-    assert data["frames_checked"] == 1
-    assert data["duration_seconds"] == 0.0
-    assert data["sampling_interval_seconds"] == 0.0
     assert "findings" not in data
+    for removed_field in (
+        "pages_checked",
+        "frames_checked",
+        "duration_seconds",
+        "sampling_interval_seconds",
+    ):
+        assert removed_field not in data
     assert data["thresholds"] == {"review": 0.45, "block": 0.75}
     assert isinstance(data["processing_ms"], int)
     assert data["processing_ms"] >= 0
@@ -231,10 +234,6 @@ def test_many_detections_collapse_to_single_highest_result(make_client, auth_hea
         "kind",
         "format",
         "bytes",
-        "pages_checked",
-        "frames_checked",
-        "duration_seconds",
-        "sampling_interval_seconds",
         "thresholds",
         "processing_ms",
     }

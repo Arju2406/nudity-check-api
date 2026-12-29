@@ -67,11 +67,11 @@ def test_real_model_handles_benign_image_and_pdf() -> None:
     assert pdf_body["data"]["decision"] == "allow"
     assert pdf_body["status"] == 1
     assert pdf_body["data"]["kind"] == "pdf"
-    assert pdf_body["data"]["pages_checked"] == 1
+    assert "pages_checked" not in pdf_body["data"]
 
     assert video_response.status_code == 200
     video_body = video_response.json()
     assert video_body["data"]["decision"] == "allow"
     assert video_body["status"] == 1
     assert video_body["data"]["kind"] == "video"
-    assert video_body["data"]["frames_checked"] == 2
+    assert "frames_checked" not in video_body["data"]

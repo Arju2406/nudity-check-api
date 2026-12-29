@@ -221,10 +221,6 @@ def create_app(
                 kind=result.input.kind,
                 format=result.input.format,
                 bytes=result.input.bytes,
-                pages_checked=result.input.pages_checked,
-                frames_checked=result.input.frames_checked,
-                duration_seconds=result.input.duration_seconds,
-                sampling_interval_seconds=result.input.sampling_interval_seconds,
                 thresholds=Thresholds(
                     review=settings.review_threshold,
                     block=settings.block_threshold,

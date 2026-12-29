@@ -39,21 +39,6 @@ class ModerationData(BaseModel):
     kind: FileKind = Field(description="Detected media kind, based on file bytes.")
     format: FileFormat = Field(description="Detected media format, based on file bytes.")
     bytes: int = Field(ge=1, description="Size of the uploaded file in bytes.")
-    pages_checked: int = Field(ge=0, description="1 for images, PDF page count, or 0 for videos.")
-    frames_checked: int = Field(
-        ge=1,
-        description=(
-            "Number of image frames analyzed: 1 for an image, the PDF page count, "
-            "or sampled frames for a video."
-        ),
-    )
-    duration_seconds: float = Field(
-        ge=0, description="Video duration in seconds; 0.0 for images and PDFs."
-    )
-    sampling_interval_seconds: float = Field(
-        ge=0,
-        description="Video frame-sampling interval in seconds; 0.0 for images and PDFs.",
-    )
     thresholds: Thresholds
     processing_ms: int = Field(ge=0)
 
@@ -73,10 +58,6 @@ class ModerationResponse(BaseModel):
                         "kind": "image",
                         "format": "jpeg",
                         "bytes": 26324,
-                        "pages_checked": 1,
-                        "frames_checked": 1,
-                        "duration_seconds": 0.0,
-                        "sampling_interval_seconds": 0.0,
                         "thresholds": {"review": 0.45, "block": 0.75},
                         "processing_ms": 184,
                     },

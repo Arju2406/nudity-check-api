@@ -38,11 +38,14 @@ def test_multi_page_pdf_is_scanned_page_by_page(client, auth_headers, fake_detec
     assert data["kind"] == "pdf"
     assert data["format"] == "pdf"
     assert data["bytes"] == len(payload)
-    assert data["pages_checked"] == 2
-    assert data["frames_checked"] == 2
-    assert data["duration_seconds"] == 0.0
-    assert data["sampling_interval_seconds"] == 0.0
     assert data["reason"] == "No explicit nudity detected"
+    for removed_field in (
+        "pages_checked",
+        "frames_checked",
+        "duration_seconds",
+        "sampling_interval_seconds",
+    ):
+        assert removed_field not in data
     assert len(fake_detector.calls) == 2
     assert fake_detector.calls[0][0:2] == (600, 800)
     assert fake_detector.calls[1][0:2] == (600, 800)
@@ -63,7 +66,6 @@ def test_finding_on_later_pdf_page_blocks(make_client, auth_headers) -> None:
     assert body["status"] == 0
     assert body["message"] == "the file is rejected"
     data = body["data"]
-    assert data["pages_checked"] == 2
     assert data["reason"] == "Exposed female breast"
     assert data["score"] == 0.91
     assert "findings" not in data
