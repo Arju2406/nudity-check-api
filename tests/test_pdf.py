@@ -59,7 +59,7 @@ def test_finding_on_later_pdf_page_blocks(make_client, auth_headers) -> None:
     assert body["findings"] == [
         {
             "page": 2,
-            "label": "FEMALE_BREAST_EXPOSED",
+            "reason": "Exposed female breast",
             "score": 0.91,
             "box": {"x": 0.2, "y": 0.3, "width": 0.1, "height": 0.2},
         }

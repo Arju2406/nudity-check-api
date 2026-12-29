@@ -21,7 +21,7 @@ class Finding(BaseModel):
         ge=1,
         description="1 for images; PDF page number; sampled-frame number for videos.",
     )
-    label: str = Field(description="NudeNet explicit label, for example FEMALE_BREAST_EXPOSED.")
+    reason: str = Field(description="Human-readable reason, for example 'Exposed female breast'.")
     score: float = Field(ge=0, le=1)
     box: BoundingBox
     timestamp_seconds: float | None = Field(
@@ -62,12 +62,12 @@ class ModerationResponse(BaseModel):
                 {
                     "request_id": "4f04c4e0c0de4e3f9a3f5e4a2b1c9d8e",
                     "decision": "block",
+                    "reason": "Exposed female breast",
                     "max_explicit_score": 0.9312,
-                    "labels": ["FEMALE_BREAST_EXPOSED"],
                     "findings": [
                         {
                             "page": 1,
-                            "label": "FEMALE_BREAST_EXPOSED",
+                            "reason": "Exposed female breast",
                             "score": 0.9312,
                             "box": {
                                 "x": 0.4125,
@@ -104,8 +104,13 @@ class ModerationResponse(BaseModel):
             "Only allow should pass automatically."
         )
     )
+    reason: str = Field(
+        description=(
+            "Overall human-readable reason: the highest-scoring finding's description, "
+            "or 'No explicit nudity detected' when the decision is allow."
+        )
+    )
     max_explicit_score: float = Field(ge=0, le=1)
-    labels: list[str] = Field(description="Distinct labels at or above the review threshold.")
     findings: list[Finding] = Field(
         description="Up to 50 highest-scoring findings at or above the review threshold."
     )

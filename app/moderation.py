@@ -7,18 +7,19 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .config import Settings
-from .detection import EXPLICIT_LABELS, Box, Detector
+from .detection import EXPLICIT_LABEL_DESCRIPTIONS, EXPLICIT_LABELS, Box, Detector
 from .media import open_media
 
 Decision = Literal["allow", "review", "block"]
 
 MAX_FINDINGS_IN_RESPONSE = 50
+NO_EXPLICIT_NUDITY_REASON = "No explicit nudity detected"
 
 
 @dataclass(frozen=True, slots=True)
 class Finding:
     page: int
-    label: str
+    reason: str
     score: float
     box: Box
     timestamp_seconds: float | None = None
@@ -38,8 +39,8 @@ class InputSummary:
 @dataclass(frozen=True, slots=True)
 class ModerationResult:
     decision: Decision
+    reason: str
     max_explicit_score: float
-    labels: list[str]
     findings: list[Finding]
     input: InputSummary
 
@@ -70,7 +71,7 @@ def moderate_bytes(data: bytes, settings: Settings, detector: Detector) -> Moder
                 explicit_findings.append(
                     Finding(
                         page=frame.page,
-                        label=detection.label,
+                        reason=EXPLICIT_LABEL_DESCRIPTIONS[detection.label],
                         score=score,
                         box=detection.box,
                         timestamp_seconds=frame.timestamp_seconds,
@@ -89,15 +90,14 @@ def moderate_bytes(data: bytes, settings: Settings, detector: Detector) -> Moder
     flagged = [
         finding for finding in explicit_findings if finding.score >= settings.review_threshold
     ]
-    flagged.sort(key=lambda finding: (-finding.score, finding.page, finding.label))
+    flagged.sort(key=lambda finding: (-finding.score, finding.page, finding.reason))
     returned = flagged[:MAX_FINDINGS_IN_RESPONSE]
-
-    labels = sorted({finding.label for finding in flagged})
+    top_reason = flagged[0].reason if flagged else NO_EXPLICIT_NUDITY_REASON
 
     return ModerationResult(
         decision=decision,
+        reason=top_reason,
         max_explicit_score=max_score,
-        labels=labels,
         findings=returned,
         input=InputSummary(
             kind=media_info.kind,

@@ -27,8 +27,9 @@ def test_supported_image_formats_are_allowed(
     assert response.status_code == 200
     body = response.json()
     assert body["decision"] == "allow"
+    assert body["reason"] == "No explicit nudity detected"
     assert body["max_explicit_score"] == 0.0
-    assert body["labels"] == []
+    assert "labels" not in body
     assert body["findings"] == []
     assert body["input"] == {
         "kind": "image",

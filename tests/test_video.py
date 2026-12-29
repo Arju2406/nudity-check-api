@@ -39,8 +39,9 @@ def test_mp4_video_is_sampled_and_analyzed(client, auth_headers, fake_detector) 
     assert response.status_code == 200
     body = response.json()
     assert body["decision"] == "allow"
+    assert body["reason"] == "No explicit nudity detected"
     assert body["max_explicit_score"] == 0.0
-    assert body["labels"] == []
+    assert "labels" not in body
     assert body["findings"] == []
     assert body["input"] == {
         "kind": "video",
@@ -109,16 +110,18 @@ def test_video_finding_includes_frame_number_and_timestamp(make_client, auth_hea
         body = _post(client, auth_headers, make_video("mp4", duration=6.0)).json()
 
     assert body["decision"] == "block"
-    assert body["labels"] == ["FEMALE_BREAST_EXPOSED"]
+    assert body["reason"] == "Exposed female breast"
     assert body["findings"] == [
         {
             "page": 3,
-            "label": "FEMALE_BREAST_EXPOSED",
+            "reason": "Exposed female breast",
             "score": 0.91,
             "box": {"x": 0.2, "y": 0.3, "width": 0.1, "height": 0.2},
             "timestamp_seconds": 2.0,
         }
     ]
+    assert "labels" not in body
+    assert "FEMALE_BREAST_EXPOSED" not in str(body)
 
 
 def test_video_review_band_is_flagged(make_client, auth_headers) -> None:
@@ -128,9 +131,11 @@ def test_video_review_band_is_flagged(make_client, auth_headers) -> None:
         body = _post(client, auth_headers, make_video("mp4", duration=6.0)).json()
 
     assert body["decision"] == "review"
-    assert body["labels"] == ["BUTTOCKS_EXPOSED"]
+    assert body["reason"] == "Exposed buttocks"
     assert body["findings"][0]["page"] == 2
+    assert body["findings"][0]["reason"] == "Exposed buttocks"
     assert body["findings"][0]["timestamp_seconds"] == 1.0
+    assert "labels" not in body
 
 
 def test_longer_video_spreads_samples_to_cover_full_duration(make_client, auth_headers) -> None:

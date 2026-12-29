@@ -14,17 +14,19 @@ from nudenet import NudeDetector
 
 MODEL_NAME = "nudenet-320n"
 
-# Labels that represent explicit nudity. Everything else NudeNet can emit
-# (covered body parts, faces, male chest, belly, feet, armpits) is ignored.
-EXPLICIT_LABELS: frozenset[str] = frozenset(
-    {
-        "FEMALE_BREAST_EXPOSED",
-        "FEMALE_GENITALIA_EXPOSED",
-        "MALE_GENITALIA_EXPOSED",
-        "BUTTOCKS_EXPOSED",
-        "ANUS_EXPOSED",
-    }
-)
+# NudeNet classes that represent explicit nudity, mapped to the human-readable
+# reason returned by the API. Raw class names stay internal. Everything else
+# NudeNet can emit (covered body parts, faces, male chest, belly, feet, armpits)
+# is ignored.
+EXPLICIT_LABEL_DESCRIPTIONS: dict[str, str] = {
+    "FEMALE_BREAST_EXPOSED": "Exposed female breast",
+    "FEMALE_GENITALIA_EXPOSED": "Exposed female genitalia",
+    "MALE_GENITALIA_EXPOSED": "Exposed male genitalia",
+    "BUTTOCKS_EXPOSED": "Exposed buttocks",
+    "ANUS_EXPOSED": "Exposed anus",
+}
+
+EXPLICIT_LABELS: frozenset[str] = frozenset(EXPLICIT_LABEL_DESCRIPTIONS)
 
 
 @dataclass(frozen=True, slots=True)

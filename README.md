@@ -4,7 +4,7 @@ A small, self-hosted FastAPI service for a dating app to screen profile uploads 
 
 - Endpoint: `POST /v1/check` (multipart field `file`)
 - Auth: `Authorization: Bearer <API_TOKEN>` or `X-API-Key: <API_TOKEN>`
-- Output: `allow`, `review`, or `block`, plus scores, labels, page numbers, and normalized bounding boxes
+- Output: `allow`, `review`, or `block`, plus a human-readable `reason`, scores, page/timestamp locations, and normalized bounding boxes
 - Runtime: Python 3.12, deployed as a native Render web service — no Docker required
 
 ## How it works (short)
@@ -13,7 +13,7 @@ A small, self-hosted FastAPI service for a dating app to screen profile uploads 
 - **Decode:** uploaded bytes are sniffed as JPG/PNG/WebP, PDF, MP4/MOV, or WebM/MKV. Images are validated with Pillow, EXIF-rotated, flattened to RGB, and checked against pixel/dimension limits.
 - **PDF pages:** PDFs are opened with pypdfium2 (PDFium); each page is rendered to an image (up to `MAX_PDF_PAGES`), then checked like a normal image. Encrypted, corrupt, or oversized PDFs are rejected.
 - **Video frames:** FFmpeg (bundled through `imageio-ffmpeg`) samples frames across the full video, up to `MAX_VIDEO_FRAMES`; frames are scaled within `VIDEO_FRAME_MAX_DIMENSION` and checked like images. Audio is not analyzed. Videos longer than `MAX_VIDEO_DURATION_SECONDS` are rejected.
-- **Detect:** NudeNet 320n (MIT, bundled in the `nudenet` wheel) runs locally through ONNX Runtime. Only `FEMALE_BREAST_EXPOSED`, `FEMALE_GENITALIA_EXPOSED`, `MALE_GENITALIA_EXPOSED`, `BUTTOCKS_EXPOSED`, and `ANUS_EXPOSED` count as explicit.
+- **Detect:** NudeNet 320n (MIT, bundled in the `nudenet` wheel) runs locally through ONNX Runtime. Only exposed female breast, female genitalia, male genitalia, buttocks, and anus count as explicit; the API returns those as human-readable reasons, not raw model class names.
 - **Decide:** highest explicit score `< 0.45` → `allow`; `0.45–0.75` → `review`; `>= 0.75` → `block`. For PDFs, the riskiest page decides; for videos, the riskiest sampled frame decides.
 - **Store:** nothing. No external AI call, no database, no uploaded file retained.
 
@@ -155,12 +155,12 @@ if result["decision"] != "allow":
 {
   "request_id": "4f04c4e0c0de4e3f9a3f5e4a2b1c9d8e",
   "decision": "block",
+  "reason": "Exposed female breast",
   "max_explicit_score": 0.9312,
-  "labels": ["FEMALE_BREAST_EXPOSED"],
   "findings": [
     {
       "page": 1,
-      "label": "FEMALE_BREAST_EXPOSED",
+      "reason": "Exposed female breast",
       "score": 0.9312,
       "box": { "x": 0.4125, "y": 0.218, "width": 0.201, "height": 0.256 }
     }
@@ -184,10 +184,11 @@ if result["decision"] != "allow":
 | --- | --- |
 | `request_id` | Echoed/generated request ID, also sent as the `X-Request-ID` response header. |
 | `decision` | `allow`, `review`, or `block` — see [decisions](#how-decisions-work). |
-| `max_explicit_score` | Highest explicit-label score seen across all pages, rounded to 4 decimals (`0.0` if none). |
-| `labels` | Distinct explicit labels at or above the review threshold, sorted alphabetically. |
+| `reason` | Overall human-readable reason: the highest-scoring finding's description, or `No explicit nudity detected` when the decision is `allow`. |
+| `max_explicit_score` | Highest explicit score seen across all pages/frames, rounded to 4 decimals (`0.0` if none). |
 | `findings` | Up to 50 highest-scoring findings at or above the review threshold. Empty for `allow`. |
 | `findings[].page` | `1` for an image; 1-based PDF page number for a PDF; sampled-frame number for a video. |
+| `findings[].reason` | Human-readable description for that finding, for example `Exposed female breast`. |
 | `findings[].box` | Normalized `x/y/width/height` (0–1) relative to the analyzed image, rendered PDF page, or sampled video frame. Scale by the displayed width/height to draw an overlay. |
 | `findings[].timestamp_seconds` | Videos only: approximate time of the sampled frame in seconds. Omitted for images/PDFs. |
 | `input.kind` | `image`, `pdf`, or `video`, based on the actual bytes — not the filename or multipart `Content-Type`. |
@@ -205,7 +206,7 @@ Example video finding:
 ```json
 {
   "page": 3,
-  "label": "FEMALE_BREAST_EXPOSED",
+  "reason": "Exposed female breast",
   "score": 0.91,
   "box": { "x": 0.2, "y": 0.3, "width": 0.1, "height": 0.2 },
   "timestamp_seconds": 2.0
@@ -249,15 +250,17 @@ All errors use the same JSON shape:
 
 ### How decisions work
 
-NudeNet returns labels such as `FEMALE_BREAST_EXPOSED` and `FACE_FEMALE`. Only these labels count as **explicit nudity**:
+NudeNet emits internal classes such as `FEMALE_BREAST_EXPOSED`, but the API does **not** return raw class names. Only these five reasons count as **explicit nudity**:
 
-- `FEMALE_BREAST_EXPOSED`
-- `FEMALE_GENITALIA_EXPOSED`
-- `MALE_GENITALIA_EXPOSED`
-- `BUTTOCKS_EXPOSED`
-- `ANUS_EXPOSED`
+| API `reason` | Internal NudeNet class (not returned) |
+| --- | --- |
+| `Exposed female breast` | `FEMALE_BREAST_EXPOSED` |
+| `Exposed female genitalia` | `FEMALE_GENITALIA_EXPOSED` |
+| `Exposed male genitalia` | `MALE_GENITALIA_EXPOSED` |
+| `Exposed buttocks` | `BUTTOCKS_EXPOSED` |
+| `Exposed anus` | `ANUS_EXPOSED` |
 
-Everything else is ignored for the decision, including covered body parts (`*_COVERED`), `MALE_BREAST_EXPOSED` (male chest), belly, feet, armpits, and faces. This avoids blocking ordinary dating photos such as shirtless beach or gym pictures. If your policy is stricter, edit `EXPLICIT_LABELS` in `app/detection.py` and re-run the tests.
+Everything else is ignored for the decision, including covered body parts, male chest, belly, feet, armpits, and faces. This avoids blocking ordinary dating photos such as shirtless beach or gym pictures. If your policy is stricter or you want different wording, edit `EXPLICIT_LABEL_DESCRIPTIONS` in `app/detection.py` and re-run the tests. When `allow` is returned, `reason` is `No explicit nudity detected`; when `review` or `block` is returned, top-level `reason` is the highest-scoring finding's description and each finding has its own `reason`.
 
 Scores are rounded to 4 decimals, then compared with the thresholds:
 
@@ -331,7 +334,7 @@ app/
   api.py          FastAPI app factory, request ID middleware, routes
   auth.py         Static bearer/X-API-Key token check
   config.py       Environment settings and validation
-  detection.py    NudeNet wrapper, explicit label set, box normalization
+  detection.py    NudeNet wrapper, explicit-class-to-reason map, box normalization
   errors.py       Uniform JSON error handlers
   media.py        Image decoding, PDF rendering, video frame extraction, limits
   moderation.py   Threshold policy and result aggregation

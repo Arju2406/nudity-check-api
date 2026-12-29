@@ -209,12 +209,12 @@ def create_app(
         return ModerationResponse(
             request_id=request_id,
             decision=result.decision,
+            reason=result.reason,
             max_explicit_score=result.max_explicit_score,
-            labels=result.labels,
             findings=[
                 Finding(
                     page=finding.page,
-                    label=finding.label,
+                    reason=finding.reason,
                     score=finding.score,
                     box=BoundingBox(
                         x=finding.box.x,

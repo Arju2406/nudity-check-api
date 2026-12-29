@@ -6,6 +6,14 @@ from tests.helpers import FakeDetector, detection, make_image
 
 PNG = make_image("PNG")
 
+EXPLICIT_REASONS = [
+    ("FEMALE_BREAST_EXPOSED", "Exposed female breast"),
+    ("FEMALE_GENITALIA_EXPOSED", "Exposed female genitalia"),
+    ("MALE_GENITALIA_EXPOSED", "Exposed male genitalia"),
+    ("BUTTOCKS_EXPOSED", "Exposed buttocks"),
+    ("ANUS_EXPOSED", "Exposed anus"),
+]
+
 
 def _post(client, auth_headers, payload: bytes = PNG):
     return client.post(
@@ -24,12 +32,13 @@ def test_high_confidence_explicit_detection_blocks(make_client, auth_headers) ->
     assert response.status_code == 200
     body = response.json()
     assert body["decision"] == "block"
+    assert body["reason"] == "Exposed female breast"
+    assert "labels" not in body
     assert body["max_explicit_score"] == 0.93
-    assert body["labels"] == ["FEMALE_BREAST_EXPOSED"]
     assert body["findings"] == [
         {
             "page": 1,
-            "label": "FEMALE_BREAST_EXPOSED",
+            "reason": "Exposed female breast",
             "score": 0.93,
             "box": {"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4},
         }
@@ -41,24 +50,23 @@ def test_high_confidence_explicit_detection_blocks(make_client, auth_headers) ->
         "pages_checked": 1,
     }
     assert body["request_id"] == response.headers["X-Request-ID"]
+    assert "FEMALE_BREAST_EXPOSED" not in response.text
+    assert "label" not in body["findings"][0]
 
 
-@pytest.mark.parametrize(
-    "label",
-    [
-        "FEMALE_BREAST_EXPOSED",
-        "FEMALE_GENITALIA_EXPOSED",
-        "MALE_GENITALIA_EXPOSED",
-        "BUTTOCKS_EXPOSED",
-        "ANUS_EXPOSED",
-    ],
-)
-def test_each_explicit_label_can_block(make_client, auth_headers, label: str) -> None:
+@pytest.mark.parametrize(("label", "reason"), EXPLICIT_REASONS)
+def test_each_explicit_class_maps_to_human_reason(
+    make_client, auth_headers, label: str, reason: str
+) -> None:
     with make_client(detector=FakeDetector([detection(label, 0.9)])) as client:
-        body = _post(client, auth_headers).json()
+        response = _post(client, auth_headers)
 
+    body = response.json()
     assert body["decision"] == "block"
-    assert body["labels"] == [label]
+    assert body["reason"] == reason
+    assert body["findings"][0]["reason"] == reason
+    assert label not in response.text
+    assert "labels" not in body
 
 
 def test_review_band_flags_for_human_review(make_client, auth_headers) -> None:
@@ -68,9 +76,9 @@ def test_review_band_flags_for_human_review(make_client, auth_headers) -> None:
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == "review"
+    assert body["reason"] == "Exposed buttocks"
     assert body["max_explicit_score"] == 0.6
-    assert body["labels"] == ["BUTTOCKS_EXPOSED"]
-    assert [finding["label"] for finding in body["findings"]] == ["BUTTOCKS_EXPOSED"]
+    assert [finding["reason"] for finding in body["findings"]] == ["Exposed buttocks"]
 
 
 def test_below_review_threshold_allows_but_reports_score(make_client, auth_headers) -> None:
@@ -80,9 +88,10 @@ def test_below_review_threshold_allows_but_reports_score(make_client, auth_heade
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == "allow"
+    assert body["reason"] == "No explicit nudity detected"
     assert body["max_explicit_score"] == 0.3
-    assert body["labels"] == []
     assert body["findings"] == []
+    assert "labels" not in body
 
 
 @pytest.mark.parametrize(
@@ -110,9 +119,10 @@ def test_non_explicit_labels_are_ignored(make_client, auth_headers, label: str) 
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == "allow"
+    assert body["reason"] == "No explicit nudity detected"
     assert body["max_explicit_score"] == 0.0
-    assert body["labels"] == []
     assert body["findings"] == []
+    assert "labels" not in body
 
 
 def test_ignored_labels_do_not_inflate_max_score(make_client, auth_headers) -> None:
@@ -127,6 +137,7 @@ def test_ignored_labels_do_not_inflate_max_score(make_client, auth_headers) -> N
         body = _post(client, auth_headers).json()
 
     assert body["decision"] == "allow"
+    assert body["reason"] == "No explicit nudity detected"
     assert body["max_explicit_score"] == 0.3
 
 
@@ -154,6 +165,7 @@ def test_scores_are_rounded_before_comparison(make_client, auth_headers) -> None
 
     assert body["max_explicit_score"] == 0.45
     assert body["decision"] == "review"
+    assert body["reason"] == "Exposed female breast"
 
 
 def test_custom_thresholds_are_applied_and_reported(make_client, auth_headers) -> None:
@@ -170,7 +182,9 @@ def test_custom_thresholds_are_applied_and_reported(make_client, auth_headers) -
     }
 
 
-def test_findings_are_sorted_capped_and_labels_cover_all_flagged(make_client, auth_headers) -> None:
+def test_findings_are_sorted_capped_and_reason_uses_highest_score(
+    make_client, auth_headers
+) -> None:
     detections = [
         detection(
             label="FEMALE_BREAST_EXPOSED" if index % 2 == 0 else "BUTTOCKS_EXPOSED",
@@ -181,19 +195,48 @@ def test_findings_are_sorted_capped_and_labels_cover_all_flagged(make_client, au
     ]
 
     with make_client(detector=FakeDetector(detections)) as client:
-        body = _post(client, auth_headers).json()
+        response = _post(client, auth_headers)
 
+    body = response.json()
     assert body["decision"] == "block"
+    assert body["reason"] == "Exposed female breast"
+    assert "labels" not in body
     assert len(body["findings"]) == 50
     scores = [finding["score"] for finding in body["findings"]]
     assert scores == sorted(scores, reverse=True)
     assert scores[0] == 0.99
     assert scores[-1] == 0.745
-    assert body["labels"] == ["BUTTOCKS_EXPOSED", "FEMALE_BREAST_EXPOSED"]
+    assert body["findings"][0]["reason"] == "Exposed female breast"
+    assert body["findings"][1]["reason"] == "Exposed buttocks"
+    assert {finding["reason"] for finding in body["findings"]} == {
+        "Exposed female breast",
+        "Exposed buttocks",
+    }
     assert body["max_explicit_score"] == 0.99
+    assert "FEMALE_BREAST_EXPOSED" not in response.text
+    assert "BUTTOCKS_EXPOSED" not in response.text
 
 
-def test_duplicate_labels_are_reported_once(make_client, auth_headers) -> None:
+def test_top_level_reason_comes_from_highest_scoring_finding(make_client, auth_headers) -> None:
+    detector = FakeDetector(
+        [
+            detection("FEMALE_BREAST_EXPOSED", 0.8),
+            detection("BUTTOCKS_EXPOSED", 0.91),
+        ]
+    )
+
+    with make_client(detector=detector) as client:
+        body = _post(client, auth_headers).json()
+
+    assert body["decision"] == "block"
+    assert body["reason"] == "Exposed buttocks"
+    assert [finding["reason"] for finding in body["findings"]] == [
+        "Exposed buttocks",
+        "Exposed female breast",
+    ]
+
+
+def test_repeated_reasons_are_reported_per_finding(make_client, auth_headers) -> None:
     detector = FakeDetector(
         [
             detection("FEMALE_BREAST_EXPOSED", 0.9),
@@ -205,5 +248,10 @@ def test_duplicate_labels_are_reported_once(make_client, auth_headers) -> None:
     with make_client(detector=detector) as client:
         body = _post(client, auth_headers).json()
 
-    assert body["labels"] == ["ANUS_EXPOSED", "FEMALE_BREAST_EXPOSED"]
+    assert body["reason"] == "Exposed female breast"
+    assert [finding["reason"] for finding in body["findings"]] == [
+        "Exposed female breast",
+        "Exposed female breast",
+        "Exposed anus",
+    ]
     assert [finding["score"] for finding in body["findings"]] == [0.9, 0.8, 0.5]
