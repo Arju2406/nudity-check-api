@@ -17,6 +17,11 @@ def test_defaults_from_minimal_env() -> None:
     assert settings.max_pdf_pages == 20
     assert settings.pdf_render_dpi == 144
     assert settings.max_page_dimension == 2048
+    assert settings.max_video_duration_seconds == 60
+    assert settings.video_sample_fps == 1.0
+    assert settings.max_video_frames == 16
+    assert settings.video_frame_max_dimension == 1280
+    assert settings.video_ffmpeg_timeout_seconds == 90
     assert settings.review_threshold == 0.45
     assert settings.block_threshold == 0.75
     assert settings.max_concurrent_inferences == 2
@@ -34,6 +39,11 @@ def test_env_overrides_are_parsed() -> None:
             "MAX_PDF_PAGES": "3",
             "PDF_RENDER_DPI": "96",
             "MAX_PAGE_DIMENSION": "1024",
+            "MAX_VIDEO_DURATION_SECONDS": "30",
+            "VIDEO_SAMPLE_FPS": "2.0",
+            "MAX_VIDEO_FRAMES": "12",
+            "VIDEO_FRAME_MAX_DIMENSION": "640",
+            "VIDEO_FFMPEG_TIMEOUT_SECONDS": "120",
             "REVIEW_THRESHOLD": "0.3",
             "BLOCK_THRESHOLD": "0.8",
             "MAX_CONCURRENT_INFERENCES": "4",
@@ -49,6 +59,11 @@ def test_env_overrides_are_parsed() -> None:
     assert settings.max_pdf_pages == 3
     assert settings.pdf_render_dpi == 96
     assert settings.max_page_dimension == 1024
+    assert settings.max_video_duration_seconds == 30
+    assert settings.video_sample_fps == 2.0
+    assert settings.max_video_frames == 12
+    assert settings.video_frame_max_dimension == 640
+    assert settings.video_ffmpeg_timeout_seconds == 120
     assert settings.review_threshold == 0.3
     assert settings.block_threshold == 0.8
     assert settings.max_concurrent_inferences == 4
@@ -92,6 +107,15 @@ def test_token_with_whitespace_is_rejected() -> None:
         ({"max_pdf_pages": 0}, "MAX_PDF_PAGES"),
         ({"pdf_render_dpi": 400}, "PDF_RENDER_DPI"),
         ({"max_page_dimension": 100}, "MAX_PAGE_DIMENSION"),
+        ({"max_video_duration_seconds": 0}, "MAX_VIDEO_DURATION_SECONDS"),
+        ({"max_video_duration_seconds": 601}, "MAX_VIDEO_DURATION_SECONDS"),
+        ({"video_sample_fps": 0.0}, "VIDEO_SAMPLE_FPS"),
+        ({"video_sample_fps": 20.0}, "VIDEO_SAMPLE_FPS"),
+        ({"video_sample_fps": float("inf")}, "VIDEO_SAMPLE_FPS"),
+        ({"max_video_frames": 0}, "MAX_VIDEO_FRAMES"),
+        ({"max_video_frames": 101}, "MAX_VIDEO_FRAMES"),
+        ({"video_frame_max_dimension": 100}, "VIDEO_FRAME_MAX_DIMENSION"),
+        ({"video_ffmpeg_timeout_seconds": 2}, "VIDEO_FFMPEG_TIMEOUT_SECONDS"),
         ({"max_concurrent_inferences": 0}, "MAX_CONCURRENT_INFERENCES"),
         ({"log_level": "LOUD"}, "LOG_LEVEL"),
     ],

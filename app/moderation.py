@@ -21,6 +21,7 @@ class Finding:
     label: str
     score: float
     box: Box
+    timestamp_seconds: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +30,9 @@ class InputSummary:
     format: str
     bytes: int
     pages_checked: int
+    frames_checked: int | None = None
+    duration_seconds: float | None = None
+    sampling_interval_seconds: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +57,7 @@ def moderate_bytes(data: bytes, settings: Settings, detector: Detector) -> Moder
 
     with open_media(data, settings) as (media_info, frames):
         for frame in frames:
-            raw_detections = detector.detect(frame.image_png, frame.width, frame.height)
+            raw_detections = detector.detect(frame.image_bytes, frame.width, frame.height)
             for detection in raw_detections:
                 if detection.label not in EXPLICIT_LABELS:
                     continue
@@ -69,6 +73,7 @@ def moderate_bytes(data: bytes, settings: Settings, detector: Detector) -> Moder
                         label=detection.label,
                         score=score,
                         box=detection.box,
+                        timestamp_seconds=frame.timestamp_seconds,
                     )
                 )
 
@@ -99,5 +104,8 @@ def moderate_bytes(data: bytes, settings: Settings, detector: Detector) -> Moder
             format=media_info.format,
             bytes=media_info.bytes,
             pages_checked=media_info.pages_checked,
+            frames_checked=media_info.frames_checked,
+            duration_seconds=media_info.duration_seconds,
+            sampling_interval_seconds=media_info.sampling_interval_seconds,
         ),
     )

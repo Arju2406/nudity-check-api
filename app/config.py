@@ -69,6 +69,12 @@ class Settings:
     pdf_render_dpi: int = 144
     max_page_dimension: int = 2048
 
+    max_video_duration_seconds: int = 60
+    video_sample_fps: float = 1.0
+    max_video_frames: int = 16
+    video_frame_max_dimension: int = 1280
+    video_ffmpeg_timeout_seconds: int = 90
+
     review_threshold: float = 0.45
     block_threshold: float = 0.75
     max_concurrent_inferences: int = 2
@@ -96,6 +102,18 @@ class Settings:
             raise ConfigError("PDF_RENDER_DPI must be between 72 and 300.")
         if not 256 <= self.max_page_dimension <= 4096:
             raise ConfigError("MAX_PAGE_DIMENSION must be between 256 and 4096.")
+
+        if not 1 <= self.max_video_duration_seconds <= 600:
+            raise ConfigError("MAX_VIDEO_DURATION_SECONDS must be between 1 and 600.")
+        if not math.isfinite(self.video_sample_fps) or not 0.1 <= self.video_sample_fps <= 10.0:
+            raise ConfigError("VIDEO_SAMPLE_FPS must be a finite number between 0.1 and 10.")
+        if not 1 <= self.max_video_frames <= 100:
+            raise ConfigError("MAX_VIDEO_FRAMES must be between 1 and 100.")
+        if not 256 <= self.video_frame_max_dimension <= 4096:
+            raise ConfigError("VIDEO_FRAME_MAX_DIMENSION must be between 256 and 4096.")
+        if not 5 <= self.video_ffmpeg_timeout_seconds <= 300:
+            raise ConfigError("VIDEO_FFMPEG_TIMEOUT_SECONDS must be between 5 and 300.")
+
         if not 1 <= self.max_concurrent_inferences <= 16:
             raise ConfigError("MAX_CONCURRENT_INFERENCES must be between 1 and 16.")
 
@@ -127,6 +145,11 @@ class Settings:
             max_pdf_pages=_env_int(values, "MAX_PDF_PAGES", 20),
             pdf_render_dpi=_env_int(values, "PDF_RENDER_DPI", 144),
             max_page_dimension=_env_int(values, "MAX_PAGE_DIMENSION", 2048),
+            max_video_duration_seconds=_env_int(values, "MAX_VIDEO_DURATION_SECONDS", 60),
+            video_sample_fps=_env_float(values, "VIDEO_SAMPLE_FPS", 1.0),
+            max_video_frames=_env_int(values, "MAX_VIDEO_FRAMES", 16),
+            video_frame_max_dimension=_env_int(values, "VIDEO_FRAME_MAX_DIMENSION", 1280),
+            video_ffmpeg_timeout_seconds=_env_int(values, "VIDEO_FFMPEG_TIMEOUT_SECONDS", 90),
             review_threshold=_env_float(values, "REVIEW_THRESHOLD", 0.45),
             block_threshold=_env_float(values, "BLOCK_THRESHOLD", 0.75),
             max_concurrent_inferences=_env_int(values, "MAX_CONCURRENT_INFERENCES", 2),

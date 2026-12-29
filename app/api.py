@@ -98,8 +98,9 @@ def create_app(
         title="Nudity Check API",
         version=__version__,
         description=(
-            "Checks JPG, PNG, WebP, and PDF uploads for explicit nudity using a local "
-            "NudeNet model. Authenticate with the static token in "
+            "Checks JPG, PNG, WebP, PDF, MP4, MOV, WebM, and MKV uploads for explicit "
+            "nudity using a local NudeNet model. PDFs are checked page by page and "
+            "videos by sampled frames. Authenticate with the static token in "
             "`Authorization: Bearer <token>` or `X-API-Key: <token>`. "
             "Only `decision=allow` should pass automatically; `review` needs a human "
             "and `block` should be rejected."
@@ -138,21 +139,28 @@ def create_app(
     @app.post(
         "/v1/check",
         response_model=ModerationResponse,
+        response_model_exclude_none=True,
         tags=["moderation"],
-        summary="Check an image or PDF for explicit nudity",
+        summary="Check an image, PDF, or video for explicit nudity",
         description=(
             "Accepts one multipart file field named `file` containing a JPG, PNG, WebP, "
-            "or PDF. The file type is detected from its content. Animated images and "
-            "password-protected PDFs are rejected. Uploads are processed in memory and "
-            "are never stored by this service."
+            "PDF, MP4, MOV, WebM, or MKV. The file type is detected from its content. "
+            "Animated images and password-protected PDFs are rejected. PDFs are checked "
+            "page by page; videos are sampled into frames and checked with timestamps. "
+            "Uploads are processed transiently and are never stored by this service."
         ),
         responses={
             401: {"model": ErrorResponse, "description": "Missing or invalid API token."},
             413: {"model": ErrorResponse, "description": "Upload is larger than allowed."},
-            415: {"model": ErrorResponse, "description": "Unsupported or animated image."},
+            415: {
+                "model": ErrorResponse,
+                "description": (
+                    "Unsupported media, animated image, or video with no video stream."
+                ),
+            },
             422: {
                 "model": ErrorResponse,
-                "description": "Invalid, oversized, or unsupported media.",
+                "description": "Invalid, oversized, or too-long media.",
             },
             500: {"model": ErrorResponse, "description": "Unexpected server error."},
         },
@@ -163,8 +171,8 @@ def create_app(
             UploadFile,
             File(
                 description=(
-                    "JPG, PNG, WebP, or PDF file. Filename and declared Content-Type are "
-                    "not trusted; the bytes are inspected."
+                    "JPG, PNG, WebP, PDF, MP4, MOV, WebM, or MKV file. Filename and "
+                    "declared Content-Type are not trusted; the bytes are inspected."
                 )
             ),
         ],
@@ -185,12 +193,14 @@ def create_app(
 
         logger.info(
             "moderation_complete request_id=%s decision=%s kind=%s format=%s "
-            "pages=%d bytes=%d findings=%d duration_ms=%d",
+            "pages=%d frames=%s duration_s=%s bytes=%d findings=%d duration_ms=%d",
             request_id,
             result.decision,
             result.input.kind,
             result.input.format,
             result.input.pages_checked,
+            result.input.frames_checked,
+            result.input.duration_seconds,
             result.input.bytes,
             len(result.findings),
             processing_ms,
@@ -212,6 +222,7 @@ def create_app(
                         width=finding.box.width,
                         height=finding.box.height,
                     ),
+                    timestamp_seconds=finding.timestamp_seconds,
                 )
                 for finding in result.findings
             ],
@@ -220,6 +231,9 @@ def create_app(
                 format=result.input.format,
                 bytes=result.input.bytes,
                 pages_checked=result.input.pages_checked,
+                frames_checked=result.input.frames_checked,
+                duration_seconds=result.input.duration_seconds,
+                sampling_interval_seconds=result.input.sampling_interval_seconds,
             ),
             model=ModelSummary(
                 name=MODEL_NAME,

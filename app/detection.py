@@ -45,8 +45,8 @@ class Detection:
 
 
 class Detector(Protocol):
-    def detect(self, image_png: bytes, width: int, height: int) -> list[Detection]:
-        """Return all raw detections for a PNG-encoded RGB image."""
+    def detect(self, image_bytes: bytes, width: int, height: int) -> list[Detection]:
+        """Return all raw detections for PNG- or JPEG-encoded image bytes."""
         ...
 
 
@@ -56,11 +56,11 @@ class NudenetDetector:
     def __init__(self, model_path: str | None = None) -> None:
         self._model = NudeDetector(model_path=model_path, inference_resolution=320)
 
-    def detect(self, image_png: bytes, width: int, height: int) -> list[Detection]:
+    def detect(self, image_bytes: bytes, width: int, height: int) -> list[Detection]:
         if width <= 0 or height <= 0:
             return []
 
-        raw_detections = self._model.detect(image_png)
+        raw_detections = self._model.detect(image_bytes)
         results: list[Detection] = []
 
         for raw in raw_detections:

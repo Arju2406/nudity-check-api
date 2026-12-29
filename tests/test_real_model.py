@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from app.api import create_app
 from app.config import Settings
 from tests.conftest import TEST_TOKEN
-from tests.helpers import make_image, make_pdf
+from tests.helpers import make_image, make_pdf, make_video
 
 
 def test_real_model_handles_benign_image_and_pdf() -> None:
@@ -36,6 +36,17 @@ def test_real_model_handles_benign_image_and_pdf() -> None:
             headers=headers,
             files={"file": ("blank.pdf", make_pdf(pages=1), "application/pdf")},
         )
+        video_response = client.post(
+            "/v1/check",
+            headers=headers,
+            files={
+                "file": (
+                    "test-pattern.mp4",
+                    make_video("mp4", duration=2.0, rate=5),
+                    "video/mp4",
+                )
+            },
+        )
 
     assert image_response.status_code == 200
     image_body = image_response.json()
@@ -54,3 +65,9 @@ def test_real_model_handles_benign_image_and_pdf() -> None:
     assert pdf_body["decision"] == "allow"
     assert pdf_body["input"]["kind"] == "pdf"
     assert pdf_body["input"]["pages_checked"] == 1
+
+    assert video_response.status_code == 200
+    video_body = video_response.json()
+    assert video_body["decision"] == "allow"
+    assert video_body["input"]["kind"] == "video"
+    assert video_body["input"]["frames_checked"] == 2

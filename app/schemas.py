@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class BoundingBox(BaseModel):
-    """Normalized box relative to the analyzed image or rendered PDF page."""
+    """Normalized box relative to the analyzed image, PDF page, or video frame."""
 
     x: float = Field(ge=0, le=1)
     y: float = Field(ge=0, le=1)
@@ -17,17 +17,36 @@ class BoundingBox(BaseModel):
 
 
 class Finding(BaseModel):
-    page: int = Field(ge=1, description="1 for images; PDF page number otherwise.")
+    page: int = Field(
+        ge=1,
+        description="1 for images; PDF page number; sampled-frame number for videos.",
+    )
     label: str = Field(description="NudeNet explicit label, for example FEMALE_BREAST_EXPOSED.")
     score: float = Field(ge=0, le=1)
     box: BoundingBox
+    timestamp_seconds: float | None = Field(
+        default=None,
+        ge=0,
+        description="Videos only: approximate timestamp of the sampled frame.",
+    )
 
 
 class InputSummary(BaseModel):
-    kind: Literal["image", "pdf"]
-    format: Literal["jpeg", "png", "webp", "pdf"]
+    kind: Literal["image", "pdf", "video"]
+    format: Literal["jpeg", "png", "webp", "pdf", "mp4", "mov", "webm", "mkv"]
     bytes: int = Field(ge=1)
-    pages_checked: int = Field(ge=1)
+    pages_checked: int = Field(ge=0, description="1 for images, PDF page count, or 0 for videos.")
+    frames_checked: int | None = Field(
+        default=None, ge=1, description="Videos only: number of sampled frames analyzed."
+    )
+    duration_seconds: float | None = Field(
+        default=None, ge=0, description="Videos only: source duration in seconds."
+    )
+    sampling_interval_seconds: float | None = Field(
+        default=None,
+        gt=0,
+        description="Videos only: spacing between sampled frames in seconds.",
+    )
 
 
 class ModelSummary(BaseModel):
@@ -81,6 +100,7 @@ class ModerationResponse(BaseModel):
             "allow: no explicit label reached the review threshold. "
             "review: explicit label reached the review threshold but not the block threshold. "
             "block: explicit label reached the block threshold. "
+            "For PDFs the riskiest page wins; for videos the riskiest sampled frame wins. "
             "Only allow should pass automatically."
         )
     )

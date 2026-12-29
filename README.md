@@ -1,6 +1,6 @@
 # Nudity Check API
 
-A small, self-hosted FastAPI service for a dating app to screen profile uploads for explicit nudity. It accepts **JPG, PNG, WebP, and PDF**, protects every check with a **static API token**, and runs the open-source **NudeNet 320n** ONNX model locally. No image, PDF, or result is sent to a third party, and uploads are not stored by the service.
+A small, self-hosted FastAPI service for a dating app to screen profile uploads for explicit nudity. It accepts **JPG, PNG, WebP, PDF, MP4, MOV, WebM, and MKV**, protects every check with a **static API token**, and runs the open-source **NudeNet 320n** ONNX model locally. No image, video, PDF, or result is sent to a third party, and uploads are not stored by the service.
 
 - Endpoint: `POST /v1/check` (multipart field `file`)
 - Auth: `Authorization: Bearer <API_TOKEN>` or `X-API-Key: <API_TOKEN>`
@@ -10,10 +10,11 @@ A small, self-hosted FastAPI service for a dating app to screen profile uploads 
 ## How it works (short)
 
 - **Auth:** every `/v1/check` request must carry the static token in `Authorization: Bearer <token>` or `X-API-Key: <token>`.
-- **Decode:** the uploaded bytes are sniffed as JPG/PNG/WebP or PDF. Images are validated with Pillow, EXIF-rotated, flattened to RGB, and checked against pixel/dimension limits.
+- **Decode:** uploaded bytes are sniffed as JPG/PNG/WebP, PDF, MP4/MOV, or WebM/MKV. Images are validated with Pillow, EXIF-rotated, flattened to RGB, and checked against pixel/dimension limits.
 - **PDF pages:** PDFs are opened with pypdfium2 (PDFium); each page is rendered to an image (up to `MAX_PDF_PAGES`), then checked like a normal image. Encrypted, corrupt, or oversized PDFs are rejected.
+- **Video frames:** FFmpeg (bundled through `imageio-ffmpeg`) samples frames across the full video, up to `MAX_VIDEO_FRAMES`; frames are scaled within `VIDEO_FRAME_MAX_DIMENSION` and checked like images. Audio is not analyzed. Videos longer than `MAX_VIDEO_DURATION_SECONDS` are rejected.
 - **Detect:** NudeNet 320n (MIT, bundled in the `nudenet` wheel) runs locally through ONNX Runtime. Only `FEMALE_BREAST_EXPOSED`, `FEMALE_GENITALIA_EXPOSED`, `MALE_GENITALIA_EXPOSED`, `BUTTOCKS_EXPOSED`, and `ANUS_EXPOSED` count as explicit.
-- **Decide:** highest explicit score `< 0.45` → `allow`; `0.45–0.75` → `review`; `>= 0.75` → `block`. For PDFs, the riskiest page decides.
+- **Decide:** highest explicit score `< 0.45` → `allow`; `0.45–0.75` → `review`; `>= 0.75` → `block`. For PDFs, the riskiest page decides; for videos, the riskiest sampled frame decides.
 - **Store:** nothing. No external AI call, no database, no uploaded file retained.
 
 One-page PDF summary: [`docs/nudenet-detector-how-it-works.pdf`](docs/nudenet-detector-how-it-works.pdf).
@@ -68,11 +69,16 @@ Add `API_TOKEN` (generate with `python -c "import secrets; print(secrets.token_u
 Render-tuned limits for a Free instance (0.1 CPU / 512 MB) are in `render.yaml`:
 
 ```text
-MAX_UPLOAD_BYTES=10485760      MAX_IMAGE_PIXELS=8000000
+MAX_UPLOAD_BYTES=20971520      MAX_IMAGE_PIXELS=8000000
 MAX_IMAGE_DIMENSION=5000       MAX_CONCURRENT_INFERENCES=1
 MAX_PDF_PAGES=10               PDF_RENDER_DPI=120
 MAX_PAGE_DIMENSION=1400        REVIEW_THRESHOLD=0.45 / BLOCK_THRESHOLD=0.75
+MAX_VIDEO_DURATION_SECONDS=30  VIDEO_SAMPLE_FPS=2.0
+MAX_VIDEO_FRAMES=12            VIDEO_FRAME_MAX_DIMENSION=1280
+VIDEO_FFMPEG_TIMEOUT_SECONDS=90
 ```
+
+A 20 MiB upload is the Render Free setting for short profile videos. Raise `MAX_VIDEO_FRAMES`/`VIDEO_SAMPLE_FPS` on a paid instance for denser sampling.
 
 Free Render web services **spin down after 15 minutes without traffic** and take roughly a minute to wake on the next request. Use a paid instance for production so the API stays warm and gets more CPU/RAM. No Dockerfile or container registry is involved.
 
@@ -103,7 +109,7 @@ Tokens in query strings are not accepted. Missing or wrong credentials return `4
 
 `GET /healthz` is unauthenticated and returns `{"status":"ok"}`. It is intended for load balancers and Render health checks, not for checking whether a specific worker has capacity.
 
-### Check an image or PDF
+### Check an image, PDF, or video
 
 ```bash
 curl -s http://localhost:8000/v1/check \
@@ -116,6 +122,12 @@ curl -s http://localhost:8000/v1/check \
 curl -s http://localhost:8000/v1/check \
   -H "X-API-Key: $API_TOKEN" \
   -F "file=@document.pdf"
+```
+
+```bash
+curl -s http://localhost:8000/v1/check \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -F "file=@profile-video.mp4"
 ```
 
 On Windows, use `curl.exe` in PowerShell. Python client example:
@@ -175,14 +187,30 @@ if result["decision"] != "allow":
 | `max_explicit_score` | Highest explicit-label score seen across all pages, rounded to 4 decimals (`0.0` if none). |
 | `labels` | Distinct explicit labels at or above the review threshold, sorted alphabetically. |
 | `findings` | Up to 50 highest-scoring findings at or above the review threshold. Empty for `allow`. |
-| `findings[].page` | Always `1` for an image; 1-based PDF page number for a PDF. |
-| `findings[].box` | Normalized `x/y/width/height` (0–1) relative to the analyzed image or rendered PDF page. Scale by the displayed width/height to draw an overlay. |
-| `input.kind` | `image` or `pdf`, based on the actual bytes — not the filename or multipart `Content-Type`. |
-| `input.format` | `jpeg`, `png`, `webp`, or `pdf`. |
-| `input.pages_checked` | `1` for an image; number of rendered PDF pages otherwise. |
+| `findings[].page` | `1` for an image; 1-based PDF page number for a PDF; sampled-frame number for a video. |
+| `findings[].box` | Normalized `x/y/width/height` (0–1) relative to the analyzed image, rendered PDF page, or sampled video frame. Scale by the displayed width/height to draw an overlay. |
+| `findings[].timestamp_seconds` | Videos only: approximate time of the sampled frame in seconds. Omitted for images/PDFs. |
+| `input.kind` | `image`, `pdf`, or `video`, based on the actual bytes — not the filename or multipart `Content-Type`. |
+| `input.format` | `jpeg`, `png`, `webp`, `pdf`, `mp4`, `mov`, `webm`, or `mkv`. |
+| `input.pages_checked` | `1` for an image; number of rendered PDF pages; `0` for a video. |
+| `input.frames_checked` | Videos only: number of sampled frames analyzed. |
+| `input.duration_seconds` | Videos only: source duration in seconds. |
+| `input.sampling_interval_seconds` | Videos only: spacing between sampled frames. |
 | `processing_ms` | Server-side time including waiting for an inference slot. |
 
-For PDFs, keep the aspect ratio of each rendered page when mapping a `box`; rendering is capped at `MAX_PAGE_DIMENSION` on the longest side.
+For PDFs, keep the aspect ratio of each rendered page when mapping a `box`; rendering is capped at `MAX_PAGE_DIMENSION` on the longest side. For videos, `timestamp_seconds` is approximate; multiply the normalized box by the displayed video frame size at that time.
+
+Example video finding:
+
+```json
+{
+  "page": 3,
+  "label": "FEMALE_BREAST_EXPOSED",
+  "score": 0.91,
+  "box": { "x": 0.2, "y": 0.3, "width": 0.1, "height": 0.2 },
+  "timestamp_seconds": 2.0
+}
+```
 
 #### Error response
 
@@ -204,7 +232,7 @@ All errors use the same JSON shape:
 | 404 | `not_found` | Unknown route. |
 | 405 | `method_not_allowed` | Wrong HTTP method. |
 | 413 | `file_too_large` | Upload exceeds `MAX_UPLOAD_BYTES`. |
-| 415 | `unsupported_media_type` | Not a JPG, PNG, WebP, or PDF. |
+| 415 | `unsupported_media_type` | Not JPG, PNG, WebP, PDF, MP4, MOV, WebM, or MKV, or a video has no video stream (for example audio-only MP4). |
 | 415 | `animated_image_not_supported` | Animated WebP/APNG (or any multi-frame image). |
 | 422 | `invalid_request` | Multipart field `file` is missing or malformed. |
 | 422 | `empty_file` | Zero-byte upload. |
@@ -214,6 +242,9 @@ All errors use the same JSON shape:
 | 422 | `pdf_encrypted` | PDF requires a user password. |
 | 422 | `pdf_too_many_pages` | More than `MAX_PDF_PAGES`. |
 | 422 | `pdf_render_failed` | A PDF page could not be rendered. |
+| 422 | `invalid_video` | Corrupt/unreadable video, missing duration, or no frames could be decoded. |
+| 422 | `video_too_long` | Longer than `MAX_VIDEO_DURATION_SECONDS`. |
+| 422 | `video_processing_failed` | FFmpeg inspection or frame extraction timed out. |
 | 500 | `internal_error` | Unexpected server error; details are logged server-side, not returned. |
 
 ### How decisions work
@@ -236,7 +267,7 @@ Scores are rounded to 4 decimals, then compared with the thresholds:
 | `0.45` to `< 0.75` (`BLOCK_THRESHOLD`) | `review` | Do not publish yet; send to human moderation. |
 | `>= 0.75` | `block` | Reject the upload. |
 
-For a PDF, every page is evaluated and the **highest-risk page wins**. `findings` for a `review`/`block` result tells a moderator where to look.
+For a PDF, every page is evaluated and the **highest-risk page wins**. For a video, every sampled frame is evaluated and the **riskiest sampled frame wins**; `page` is the sampled-frame number and `timestamp_seconds` tells the moderator where to look. `findings` for a `review`/`block` result includes the location.
 
 Only `allow` should pass automatically. Treat `review` as pending, `block` as rejected, and any HTTP error as **not approved** (fail closed) in your upload workflow.
 
@@ -253,6 +284,11 @@ All settings are environment variables. `.env.example` lists every option. Inval
 | `MAX_PDF_PAGES` | `20` | Maximum PDF pages to render and analyze; range 1–100. |
 | `PDF_RENDER_DPI` | `144` | PDF rasterization resolution before the page-dimension cap; range 72–300. |
 | `MAX_PAGE_DIMENSION` | `2048` | Longest side of a rendered PDF page in pixels; range 256–4096. |
+| `MAX_VIDEO_DURATION_SECONDS` | `60` | Maximum video duration; longer videos are rejected; range 1–600. |
+| `VIDEO_SAMPLE_FPS` | `1.0` | Target frames per second for short videos; range 0.1–10. |
+| `MAX_VIDEO_FRAMES` | `16` | Hard cap on sampled frames per video; range 1–100. Longer videos are sampled evenly across their duration. |
+| `VIDEO_FRAME_MAX_DIMENSION` | `1280` | Longest side of extracted video frames in pixels; range 256–4096. |
+| `VIDEO_FFMPEG_TIMEOUT_SECONDS` | `90` | Timeout for video frame extraction; range 5–300. |
 | `REVIEW_THRESHOLD` | `0.45` | Explicit score at or above which a review is required. |
 | `BLOCK_THRESHOLD` | `0.75` | Explicit score at or above which content is blocked. Must be greater than the review threshold and at most 1. |
 | `MAX_CONCURRENT_INFERENCES` | `2` | Per-worker cap on concurrent decodes/inferences/PDF renders; range 1–16. Extra requests wait. |
@@ -263,8 +299,9 @@ All settings are environment variables. `.env.example` lists every option. Inval
 
 - **Images:** single-frame JPEG, PNG, or WebP. File type is identified from the file signature/content. EXIF orientation is applied before detection, and transparency is flattened onto white so boxes match what users see.
 - **PDFs:** every page is rendered and checked. Password-protected PDFs are rejected because their content cannot be inspected. Encrypted-with-owner-password-only PDFs that open without a password are supported.
-- **Animated images** are rejected (`415`) instead of checking only the first frame, because later frames could otherwise hide content. Convert or reject them on the client side.
-- **No storage:** uploads remain in memory (or the framework's temporary multipart spool) and are discarded after the request. Application logs contain request ID, decision, kind/format, page count, byte count, finding count, and duration — not filenames, file bytes, or tokens.
+- **Videos:** MP4, MOV, WebM, and MKV containers with a video stream. FFmpeg extracts up to `MAX_VIDEO_FRAMES` frames across the full duration, scales them within `VIDEO_FRAME_MAX_DIMENSION`, and NudeNet checks each frame. Audio is ignored. Corrupt, over-duration, or audio-only MP4s are rejected. Video input goes to a temporary directory and is deleted after the request.
+- **Animated images** are rejected (`415`) instead of checking only the first frame, because later frames could otherwise hide content. Convert them to video and upload the video instead.
+- **No storage:** uploads remain in memory, the multipart spool, or a temporary directory cleaned up after the request. Application logs contain request ID, decision, kind/format, page/frame count, duration, byte count, finding count, and timing — not filenames, file bytes, or tokens.
 
 ## Testing
 
@@ -275,15 +312,16 @@ python -m ruff check .
 python -m ruff format --check .
 ```
 
-The suite covers auth, error handling, upload limits, all three image formats, EXIF orientation, transparency, content sniffing, animated-image rejection, PDF limits/encryption/rendering, threshold boundaries, score rounding, sorting/capping, and a real-model smoke test on benign synthetic inputs.
+The suite covers auth, error handling, upload limits, all three image formats, EXIF orientation, transparency, content sniffing, animated-image rejection, PDF limits/encryption/rendering, video formats, sampling/duration limits, frame scaling, timestamps, threshold boundaries, score rounding, sorting/capping, and a real-model smoke test on benign synthetic images, PDF, and video.
 
 ## Production notes and limitations
 
 - **This is a screening aid, not a guarantee.** NudeNet is a 320×320 detector. Very small, occluded, dark, heavily compressed, illustrated, or unusual explicit content can be missed; false positives can happen with swimwear, skin-toned regions, statues, or illustrations. Calibrate both thresholds on a labeled sample of your own uploads before rollout.
 - **Keep humans in the loop.** Use `review` for human moderation and keep an appeal/report path for `allow` results.
 - **PDF pages are analyzed as a whole.** A very small explicit image on an otherwise dense page may be missed after page rasterization. Raise `PDF_RENDER_DPI`/`MAX_PAGE_DIMENSION` within memory limits if PDFs are important in your flows.
-- **Protect the token and transport.** Terminate TLS at a reverse proxy or load balancer, keep `.env` out of version control, and rotate the token by redeploying. This service has no per-client identities, rate limiting, or quotas; add those at the API gateway, along with a request-body limit slightly above `MAX_UPLOAD_BYTES` (for example `client_max_body_size 16m` in nginx). The app-level size limit is enforced after multipart parsing.
-- **Capacity planning.** Run one Uvicorn worker per Render instance and scale instances if needed. Each worker loads its own model and limits concurrent heavy work with `MAX_CONCURRENT_INFERENCES`. A Render Free instance has only 0.1 CPU / 512 MB, so requests are noticeably slower than local CPU and the service sleeps after 15 minutes idle. Use a paid instance for production traffic and set gateway timeouts accordingly.
+- **Video checks are sampled frames, not every frame.** Brief nudity between sampled frames can be missed, and audio is not checked. The Render Free setting samples 12 frames across up to 30 seconds; raise `MAX_VIDEO_FRAMES`/`VIDEO_SAMPLE_FPS` or use scene-change sampling on a larger paid instance for stronger coverage. FFmpeg runs as a subprocess and is bundled by `imageio-ffmpeg`.
+- **Protect the token and transport.** Terminate TLS at a reverse proxy or load balancer, keep `.env` out of version control, and rotate the token by redeploying. This service has no per-client identities, rate limiting, or quotas; add those at the API gateway, along with a request-body limit slightly above `MAX_UPLOAD_BYTES` (for example `client_max_body_size 24m` in nginx). The app-level size limit is enforced after multipart parsing.
+- **Capacity planning.** Run one Uvicorn worker per Render instance and scale instances if needed. Each worker loads its own model and limits concurrent heavy work with `MAX_CONCURRENT_INFERENCES`. Measured memory locally is about 113 MB idle after warm-up and about 205 MB peak for an 8 MP image, before FFmpeg subprocess memory; a 1 GB AWS instance is workable for low-traffic use with the tuned limits and concurrency 1, while 2 GB is safer for production. A Render Free instance has only 0.1 CPU / 512 MB, so requests are noticeably slower than local CPU and the service sleeps after 15 minutes idle. Use a paid instance for production traffic and set gateway timeouts generously for multi-page PDFs and videos.
 - **Fail closed.** Only publish on `decision == "allow"`. Keep the upload pending on `review`, timeouts, or `5xx` errors rather than treating them as approved.
 
 ## Project layout
@@ -295,7 +333,7 @@ app/
   config.py       Environment settings and validation
   detection.py    NudeNet wrapper, explicit label set, box normalization
   errors.py       Uniform JSON error handlers
-  media.py        Image decoding, PDF rendering, size/page limits
+  media.py        Image decoding, PDF rendering, video frame extraction, limits
   moderation.py   Threshold policy and result aggregation
   schemas.py      Pydantic response/error models
   main.py         ASGI entry point (uvicorn app.main:app)
@@ -307,4 +345,4 @@ requirements.txt
 
 ## Licenses
 
-Runtime dependencies are chosen to be friendly to commercial use: NudeNet is MIT (the 320n ONNX model is bundled in the wheel), pypdfium2 is BSD-3-Clause/Apache-2.0 with PDFium under BSD, Pillow is HPND, and FastAPI/Uvicorn are MIT/BSD. Review the dependency licenses and the NudeNet model card yourself before relying on them in production; this is not legal advice.
+Runtime dependencies are chosen to be friendly to commercial use: NudeNet is MIT (the 320n ONNX model is bundled in the wheel), pypdfium2 is BSD-3-Clause/Apache-2.0 with PDFium under BSD, Pillow is HPND, FastAPI/Uvicorn are MIT/BSD, and the `imageio-ffmpeg` wrapper is BSD-2-Clause. Note that the FFmpeg binary bundled by `imageio-ffmpeg` reports GPL v3 (`ffmpeg -L`); running it server-side as a separate subprocess is generally distinct from distributing it, but review your own distribution/compliance needs and use a system LGPL FFmpeg build if required. Review the dependency licenses and the NudeNet model card yourself before relying on them in production; this is not legal advice.

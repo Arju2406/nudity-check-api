@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import random
+import subprocess
+import tempfile
+from functools import cache
 from io import BytesIO
 from pathlib import Path
 
+import imageio_ffmpeg
 import pypdfium2 as pdfium
 from PIL import Image
 
@@ -19,8 +23,8 @@ class FakeDetector:
         self.detections = list(detections or [])
         self.calls: list[tuple[int, int, int]] = []
 
-    def detect(self, image_png: bytes, width: int, height: int) -> list[Detection]:
-        self.calls.append((width, height, len(image_png)))
+    def detect(self, image_bytes: bytes, width: int, height: int) -> list[Detection]:
+        self.calls.append((width, height, len(image_bytes)))
         return list(self.detections)
 
 
@@ -31,16 +35,16 @@ class SequenceDetector:
         self.per_call = per_call
         self.calls: list[tuple[int, int, int]] = []
 
-    def detect(self, image_png: bytes, width: int, height: int) -> list[Detection]:
+    def detect(self, image_bytes: bytes, width: int, height: int) -> list[Detection]:
         index = len(self.calls)
-        self.calls.append((width, height, len(image_png)))
+        self.calls.append((width, height, len(image_bytes)))
         if not self.per_call:
             return []
         return list(self.per_call[min(index, len(self.per_call) - 1)])
 
 
 class FailingDetector:
-    def detect(self, image_png: bytes, width: int, height: int) -> list[Detection]:
+    def detect(self, image_bytes: bytes, width: int, height: int) -> list[Detection]:
         raise RuntimeError("simulated detector failure with sensitive detail")
 
 
@@ -142,3 +146,70 @@ def make_pdf(pages: int = 1, width: int = 300, height: int = 400) -> bytes:
 
 def read_fixture(name: str) -> bytes:
     return (Path(__file__).parent / "fixtures" / name).read_bytes()
+
+
+@cache
+def make_video(
+    container: str = "mp4",
+    duration: float = 6.0,
+    width: int = 320,
+    height: int = 180,
+    rate: int = 10,
+) -> bytes:
+    """Generate a small synthetic test-pattern video with the bundled FFmpeg."""
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    source = f"testsrc2=size={width}x{height}:rate={rate}:duration={duration}"
+    with tempfile.TemporaryDirectory(prefix="nudity-test-video-") as temp_dir:
+        output = Path(temp_dir) / f"sample.{container}"
+        command = [
+            ffmpeg,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            source,
+        ]
+        if container in {"mp4", "mov", "mkv"}:
+            command += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast"]
+            if container == "mp4":
+                command += ["-movflags", "+faststart"]
+        elif container == "webm":
+            command += ["-c:v", "libvpx", "-b:v", "200k", "-pix_fmt", "yuv420p"]
+        else:
+            raise ValueError(f"Unsupported test video container: {container}")
+        command.append(str(output))
+        subprocess.run(command, capture_output=True, check=True, timeout=60)
+        return output.read_bytes()
+
+
+@cache
+def make_audio_only_mp4() -> bytes:
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    with tempfile.TemporaryDirectory(prefix="nudity-test-audio-") as temp_dir:
+        output = Path(temp_dir) / "audio.mp4"
+        subprocess.run(
+            [
+                ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "64k",
+                str(output),
+            ],
+            capture_output=True,
+            check=True,
+            timeout=60,
+        )
+        return output.read_bytes()

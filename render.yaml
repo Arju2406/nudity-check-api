@@ -16,7 +16,7 @@ services:
         sync: false
       # Render-tuned limits for the 0.1 CPU / 512 MB Free instance.
       - key: MAX_UPLOAD_BYTES
-        value: "10485760"
+        value: "20971520"
       - key: MAX_IMAGE_PIXELS
         value: "8000000"
       - key: MAX_IMAGE_DIMENSION
@@ -27,6 +27,16 @@ services:
         value: "120"
       - key: MAX_PAGE_DIMENSION
         value: "1400"
+      - key: MAX_VIDEO_DURATION_SECONDS
+        value: "30"
+      - key: VIDEO_SAMPLE_FPS
+        value: "2.0"
+      - key: MAX_VIDEO_FRAMES
+        value: "12"
+      - key: VIDEO_FRAME_MAX_DIMENSION
+        value: "1280"
+      - key: VIDEO_FFMPEG_TIMEOUT_SECONDS
+        value: "90"
       - key: MAX_CONCURRENT_INFERENCES
         value: "1"
       - key: REVIEW_THRESHOLD
