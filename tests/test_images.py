@@ -26,7 +26,7 @@ def test_supported_image_formats_are_allowed(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["decision"] == "allow"
+    assert body["data"]["decision"] == "allow"
     assert body["status"] == 1
     assert body["message"] == "the file is approved"
     assert "labels" not in body

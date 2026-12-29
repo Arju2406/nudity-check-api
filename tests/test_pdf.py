@@ -31,7 +31,7 @@ def test_multi_page_pdf_is_scanned_page_by_page(client, auth_headers, fake_detec
 
     assert response.status_code == 200
     body = response.json()
-    assert body["decision"] == "allow"
+    assert body["data"]["decision"] == "allow"
     assert body["status"] == 1
     assert body["message"] == "the file is approved"
     data = body["data"]
@@ -56,7 +56,7 @@ def test_finding_on_later_pdf_page_blocks(make_client, auth_headers) -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert body["decision"] == "block"
+    assert body["data"]["decision"] == "block"
     assert body["status"] == 0
     assert body["message"] == "the file is rejected"
     data = body["data"]

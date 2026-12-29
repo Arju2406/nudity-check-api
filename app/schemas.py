@@ -40,6 +40,14 @@ class Thresholds(BaseModel):
 
 
 class ModerationData(BaseModel):
+    decision: Literal["allow", "review", "block"] = Field(
+        description=(
+            "allow: no explicit label reached the review threshold (status 1). "
+            "review: explicit content reached the review threshold but not the block threshold "
+            "(status 0). block: explicit content reached the block threshold (status 0). "
+            "For PDFs the riskiest page wins; for videos the riskiest sampled frame wins."
+        )
+    )
     reason: str = Field(
         description=(
             "Overall human-readable reason: the highest-scoring finding's description, "
@@ -80,10 +88,10 @@ class ModerationResponse(BaseModel):
             "examples": [
                 {
                     "request_id": "4f04c4e0c0de4e3f9a3f5e4a2b1c9d8e",
-                    "decision": "block",
                     "status": 0,
                     "message": "the file is rejected",
                     "data": {
+                        "decision": "block",
                         "reason": "Exposed female breast",
                         "score": 0.9312,
                         "model": "nudenet-320n",
@@ -113,19 +121,11 @@ class ModerationResponse(BaseModel):
     )
 
     request_id: str
-    decision: Literal["allow", "review", "block"] = Field(
-        description=(
-            "allow: no explicit label reached the review threshold (status 1). "
-            "review: explicit content reached the review threshold but not the block threshold "
-            "(status 0). block: explicit content reached the block threshold (status 0). "
-            "For PDFs the riskiest page wins; for videos the riskiest sampled frame wins."
-        )
-    )
     status: int = Field(
         ge=0,
         le=1,
         description=(
-            "Application-level approval status: 1 only when decision is allow; "
+            "Application-level approval status: 1 only when data.decision is allow; "
             "0 for review and block. The HTTP status is still 200 for processed files."
         ),
     )

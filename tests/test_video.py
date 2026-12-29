@@ -38,7 +38,7 @@ def test_mp4_video_is_sampled_and_analyzed(client, auth_headers, fake_detector) 
 
     assert response.status_code == 200
     body = response.json()
-    assert body["decision"] == "allow"
+    assert body["data"]["decision"] == "allow"
     assert body["status"] == 1
     assert body["message"] == "the file is approved"
     assert "labels" not in body
@@ -78,7 +78,7 @@ def test_video_formats_are_detected_from_content(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["decision"] == "allow"
+    assert body["data"]["decision"] == "allow"
     assert body["status"] == 1
     assert body["data"]["kind"] == "video"
     assert body["data"]["format"] == expected_format
@@ -113,7 +113,7 @@ def test_video_finding_includes_frame_number_and_timestamp(make_client, auth_hea
     with make_client(detector=detector) as client:
         body = _post(client, auth_headers, make_video("mp4", duration=6.0)).json()
 
-    assert body["decision"] == "block"
+    assert body["data"]["decision"] == "block"
     assert body["status"] == 0
     assert body["message"] == "the file is rejected"
     assert body["data"]["reason"] == "Exposed female breast"
@@ -136,7 +136,7 @@ def test_video_review_band_is_flagged(make_client, auth_headers) -> None:
     with make_client(detector=detector) as client:
         body = _post(client, auth_headers, make_video("mp4", duration=6.0)).json()
 
-    assert body["decision"] == "review"
+    assert body["data"]["decision"] == "review"
     assert body["status"] == 0
     assert body["message"] == "the file is under review"
     assert body["data"]["reason"] == "Exposed buttocks"

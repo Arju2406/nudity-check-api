@@ -82,7 +82,7 @@ def test_valid_static_token_is_accepted(client, fake_detector, headers) -> None:
     )
 
     assert response.status_code == 200
-    assert response.json()["decision"] == "allow"
+    assert response.json()["data"]["decision"] == "allow"
     assert len(fake_detector.calls) == 1
 
 

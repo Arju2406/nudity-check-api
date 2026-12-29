@@ -4,7 +4,7 @@ A small, self-hosted FastAPI service for a dating app to screen profile uploads 
 
 - Endpoint: `POST /v1/check` (multipart field `file`)
 - Auth: `Authorization: Bearer <API_TOKEN>` or `X-API-Key: <API_TOKEN>`
-- Output: `decision`, app-level `status` (`1` = approved, `0` = not approved), `message`, and `data` containing the human-readable `reason`, score, file info, findings, boxes, and page/timestamp locations
+- Output: app-level `status` (`1` = approved, `0` = not approved), `message`, and `data` containing `decision`, the human-readable `reason`, score, file info, findings, boxes, and page/timestamp locations
 - Runtime: Python 3.12, deployed as a native Render web service — no Docker required
 
 ## How it works (short)
@@ -146,7 +146,7 @@ with open("photo.jpg", "rb") as handle:
 response.raise_for_status()
 result = response.json()
 if result["status"] != 1:
-    ...  # result["decision"], result["message"], result["data"]["reason"]
+    ...  # result["data"]["decision"], result["message"], result["data"]["reason"]
 ```
 
 #### Successful response
@@ -154,10 +154,10 @@ if result["status"] != 1:
 ```json
 {
   "request_id": "4f04c4e0c0de4e3f9a3f5e4a2b1c9d8e",
-  "decision": "block",
   "status": 0,
   "message": "the file is rejected",
   "data": {
+    "decision": "block",
     "reason": "Exposed female breast",
     "score": 0.9312,
     "model": "nudenet-320n",
@@ -184,10 +184,10 @@ Processed files return HTTP **200** for all three decisions; use the JSON `statu
 | Field | Meaning |
 | --- | --- |
 | `request_id` | Echoed/generated request ID, also sent as the `X-Request-ID` response header. |
-| `decision` | `allow`, `review`, or `block` — see [decisions](#how-decisions-work). |
 | `status` | App-level approval: `1` only for `allow`; `0` for `review` and `block`. |
 | `message` | `the file is approved` for `allow`, `the file is under review` for `review`, `the file is rejected` for `block`. |
-| `data.reason` | Overall human-readable reason: the highest-scoring finding's description, or `No explicit nudity detected` when `decision` is `allow`. |
+| `data.decision` | `allow`, `review`, or `block` — see [decisions](#how-decisions-work). |
+| `data.reason` | Overall human-readable reason: the highest-scoring finding's description, or `No explicit nudity detected` when `data.decision` is `allow`. |
 | `data.score` | Highest explicit score across the image, PDF pages, or sampled video frames, rounded to 4 decimals (`0.0` if none). |
 | `data.model` | Detection model name: `nudenet-320n`. |
 | `data.kind` | `image`, `pdf`, or `video`, based on actual bytes — not filename or multipart `Content-Type`. |
@@ -271,7 +271,7 @@ Everything else is ignored for the decision, including covered body parts, male 
 
 Scores are rounded to 4 decimals, then compared with the thresholds:
 
-| Highest explicit score | `decision` | `status` | `message` | Recommended action |
+| Highest explicit score | `data.decision` | `status` | `message` | Recommended action |
 | --- | --- | --- | --- | --- |
 | `< 0.45` (`REVIEW_THRESHOLD`) | `allow` | `1` | `the file is approved` | Safe to publish automatically. |
 | `0.45` to `< 0.75` (`BLOCK_THRESHOLD`) | `review` | `0` | `the file is under review` | Do not publish yet; send to human moderation. |
@@ -279,7 +279,7 @@ Scores are rounded to 4 decimals, then compared with the thresholds:
 
 For a PDF, every page is evaluated and the **highest-risk page wins**. For a video, every sampled frame is evaluated and the **riskiest sampled frame wins**; `page` is the sampled-frame number and `timestamp_seconds` tells the moderator where to look. `data.findings` for a `review`/`block` result includes the location.
 
-Only `status == 1` (`decision == "allow"`) should pass automatically. Treat `review` as pending, `block` as rejected, and any HTTP error as **not approved** (fail closed) in your upload workflow.
+Only `status == 1` (`data.decision == "allow"`) should pass automatically. Treat `review` as pending, `block` as rejected, and any HTTP error as **not approved** (fail closed) in your upload workflow.
 
 ## Configuration
 
@@ -332,7 +332,7 @@ The suite covers auth, error handling, upload limits, all three image formats, E
 - **Video checks are sampled frames, not every frame.** Brief nudity between sampled frames can be missed, and audio is not checked. The Render Free setting samples 12 frames across up to 30 seconds; raise `MAX_VIDEO_FRAMES`/`VIDEO_SAMPLE_FPS` or use scene-change sampling on a larger paid instance for stronger coverage. FFmpeg runs as a subprocess and is bundled by `imageio-ffmpeg`.
 - **Protect the token and transport.** Terminate TLS at a reverse proxy or load balancer, keep `.env` out of version control, and rotate the token by redeploying. This service has no per-client identities, rate limiting, or quotas; add those at the API gateway, along with a request-body limit slightly above `MAX_UPLOAD_BYTES` (for example `client_max_body_size 24m` in nginx). The app-level size limit is enforced after multipart parsing.
 - **Capacity planning.** Run one Uvicorn worker per Render instance and scale instances if needed. Each worker loads its own model and limits concurrent heavy work with `MAX_CONCURRENT_INFERENCES`. Measured memory locally is about 113 MB idle after warm-up and about 205 MB peak for an 8 MP image, before FFmpeg subprocess memory; a 1 GB AWS instance is workable for low-traffic use with the tuned limits and concurrency 1, while 2 GB is safer for production. A Render Free instance has only 0.1 CPU / 512 MB, so requests are noticeably slower than local CPU and the service sleeps after 15 minutes idle. Use a paid instance for production traffic and set gateway timeouts generously for multi-page PDFs and videos.
-- **Fail closed.** Only publish on `decision == "allow"`. Keep the upload pending on `review`, timeouts, or `5xx` errors rather than treating them as approved.
+- **Fail closed.** Only publish on `data.decision == "allow"` / `status == 1`. Keep the upload pending on `review`, timeouts, or `5xx` errors rather than treating them as approved.
 
 ## Project layout
 

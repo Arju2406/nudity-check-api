@@ -220,10 +220,10 @@ def create_app(
 
         return ModerationResponse(
             request_id=request_id,
-            decision=result.decision,
             status=status,
             message=message,
             data=ModerationData(
+                decision=result.decision,
                 reason=result.reason,
                 score=result.max_explicit_score,
                 model=MODEL_NAME,

@@ -50,7 +50,7 @@ def test_real_model_handles_benign_image_and_pdf() -> None:
 
     assert image_response.status_code == 200
     image_body = image_response.json()
-    assert image_body["decision"] == "allow"
+    assert image_body["data"]["decision"] == "allow"
     assert image_body["status"] == 1
     assert image_body["message"] == "the file is approved"
     image_data = image_body["data"]
@@ -64,14 +64,14 @@ def test_real_model_handles_benign_image_and_pdf() -> None:
 
     assert pdf_response.status_code == 200
     pdf_body = pdf_response.json()
-    assert pdf_body["decision"] == "allow"
+    assert pdf_body["data"]["decision"] == "allow"
     assert pdf_body["status"] == 1
     assert pdf_body["data"]["kind"] == "pdf"
     assert pdf_body["data"]["pages_checked"] == 1
 
     assert video_response.status_code == 200
     video_body = video_response.json()
-    assert video_body["decision"] == "allow"
+    assert video_body["data"]["decision"] == "allow"
     assert video_body["status"] == 1
     assert video_body["data"]["kind"] == "video"
     assert video_body["data"]["frames_checked"] == 2
