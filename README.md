@@ -17,7 +17,8 @@ A small, self-hosted FastAPI service for a dating app to screen profile uploads 
 - **Decide:** highest explicit score `< 0.45` → `allow` / `status: 1` / `"the file is approved"`; `0.45–0.75` → `review` / `status: 0` / `"the file is under review"`; `>= 0.75` → `block` / `status: 0` / `"the file is rejected"`. For PDFs, the riskiest page decides; for videos, the riskiest sampled frame decides.
 - **Store:** nothing. No external AI call, no database, no uploaded file retained.
 
-One-page PDF summary: [`docs/nudenet-detector-how-it-works.pdf`](docs/nudenet-detector-how-it-works.pdf).
+- API documentation (4 pages, PDF): [`docs/nudity-check-api-documentation.pdf`](docs/nudity-check-api-documentation.pdf)
+- One-page detector summary (PDF): [`docs/nudenet-detector-how-it-works.pdf`](docs/nudenet-detector-how-it-works.pdf)
 
 ## Quick start
 
