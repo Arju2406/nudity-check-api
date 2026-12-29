@@ -16,6 +16,8 @@ A small, self-hosted FastAPI service for a dating app to screen profile uploads 
 - **Decide:** highest explicit score `< 0.45` → `allow`; `0.45–0.75` → `review`; `>= 0.75` → `block`. For PDFs, the riskiest page decides.
 - **Store:** nothing. No external AI call, no database, no uploaded file retained.
 
+One-page PDF summary: [`docs/nudenet-detector-how-it-works.pdf`](docs/nudenet-detector-how-it-works.pdf).
+
 ## Quick start
 
 ### Local (Windows PowerShell)
